@@ -495,8 +495,8 @@ function checkTags() {
     const head = V(e.pos.x, e.pos.y + .4, e.pos.z);
     for (const o of ents.values()) {
       if (o === e || !o.it) continue;
-      let touch = o.pos.distanceTo(e.pos) < .72;
-      if (!touch) for (const h of o.hands) if (h.distanceTo(e.pos) < .45 || h.distanceTo(head) < .32) { touch = true; break; }
+      let touch = o.pos.distanceTo(e.pos) < .95;
+      if (!touch) for (const h of o.hands) if (h.distanceTo(e.pos) < .6 || h.distanceTo(head) < .42) { touch = true; break; }
       if (touch) { e.it = true; const m = { t: 'tag', id: e.id, by: o.id }; onTag(m); netSend(m); break; }
     }
   }
@@ -661,7 +661,7 @@ function classify(lm) {
   const w = lm[0], ext = f => d2(lm[f * 4 + 4], w) > d2(lm[f * 4 + 1], w) * 1.55;
   const e = [ext(1), ext(2), ext(3), ext(4)], n = e.filter(Boolean).length;
   if (e[0] && !e[1] && !e[2] && !e[3]) return 'gun';
-  if (n === 0) return 'fist';
+  if (n <= 1) return 'fist';
   if (n >= 3) return 'open';
   return null;
 }
@@ -714,7 +714,7 @@ function drawOverlay() {
 
 /* ================= 내 원숭이 ================= */
 const key = {};
-function releaseAll() { for (const h of H) { h.anchor = null; h.grab = false; if (h.held) { dropHeld(h); } } }
+function releaseAll() { G.sClimb = null; for (const h of H) { h.anchor = null; h.grab = false; if (h.held) { dropHeld(h); } } }
 function dropHeld(h) { const c = h.held; h.held = null; if (c) { c.held = null; c.v.set(0, 0, 0); } }
 function pickCoco(p) {
   let best = null, bd = .45;
@@ -746,7 +746,7 @@ function updateLocal(dt) {
       if (raw[i].distanceTo(h.anchor) > 1.1) rel = true;
       if (rel) { h.anchor = null; h.grab = false; }
     }
-    if (!h.anchor && !kb) {
+    if (!h.anchor && !kb && G.move !== 'simple') {
       if (h.pose === 'fist') {
         if (!h.held) {
           const c = pickCoco(raw[i]);
@@ -764,6 +764,7 @@ function updateLocal(dt) {
   // 키보드 오르기
   let kbClimb = false;
   if (kb && key.KeyF) { const c = nearestClimb(e.pos, e.pos.y); if (c && Math.hypot(c.x - e.pos.x, c.z - e.pos.z) < c.r + R + .45) kbClimb = true; }
+  const simClimb = !kb && G.move === 'simple' && simpleControls(e, dt);
   if (n) {
     const target = sum.divideScalar(n), move = target.sub(e.pos);
     const ml = move.length(), mx = 11 * dt; if (ml > mx) move.multiplyScalar(mx / ml);
@@ -772,31 +773,34 @@ function updateLocal(dt) {
   } else if (kbClimb) {
     e.vel.set(0, (key.KeyW ? 2.6 : 0) - (key.KeyS ? 2.6 : 0), 0); e.pos.addScaledVector(e.vel, dt); e.anchored = true;
     if (G.jumpReq) { const f = rotY(V(0, 0, 1), e.yaw); e.vel.set(f.x * 4, 4.5, f.z * 4); e.anchored = false; }
+  } else if (simClimb) {
+    e.pos.addScaledVector(e.vel, dt); e.anchored = true;
   } else {
     if (e.anchored) { e.vel.multiplyScalar(1.2).clampLength(0, 11); }
     e.anchored = false;
     // 이동 입력
     let fwd = 0, side = 0;
     if (kb) { fwd = (key.KeyW ? 1 : 0) - (key.KeyS ? 1 : 0); side = (key.KeyD ? 1 : 0) - (key.KeyA ? 1 : 0); }
+    else if (G.move === 'simple') fwd = G.simpleRun ? 1 : 0;
     else if (G.move === 'easy') {
       const sw = H.filter(h => h.vis && h.pose !== 'gun').map(h => Math.abs(h.vyS));
       const swing = sw.length ? sw.reduce((a, b) => a + b, 0) / sw.length : 0;
       fwd = clamp((swing - .35) * 2.2, 0, 1);
     }
     if (fwd || side) {
-      const f = rotY(V(side, 0, -fwd), e.yaw), sp = kb ? 5 : 6.5;
+      const f = rotY(V(side, 0, -fwd), e.yaw), sp = kb ? 5 : G.move === 'simple' ? 5.2 : 6.5;
       moveTowardVel(e, f.x, f.z, sp, dt);
     } else if (e.onGround) { const fr = Math.exp(-(G.move === 'gorilla' && !kb ? 4 : 10) * dt); e.vel.x *= fr; e.vel.z *= fr; }
     // 점프
     const both = H.every(h => h.vis && h.vyS < -2.4 && h.sy < .45);
-    if (e.onGround && G.t > G.jumpReady && ((kb && G.jumpReq) || (!kb && both))) { e.vel.y = 6.2; G.jumpReady = G.t + .6; whoosh(); }
+    if (e.onGround && G.t > G.jumpReady && ((kb && G.jumpReq) || (!kb && G.move !== 'simple' && both) || (!kb && G.move === 'simple' && G.simpleJump))) { e.vel.y = 6.2; G.jumpReady = G.t + .6; whoosh(); }
     e.vel.y -= GRAV * dt;
     e.pos.addScaledVector(e.vel, dt);
   }
   G.jumpReq = false;
-  collideBody(e, kbClimb);
+  collideBody(e, kbClimb || simClimb);
   // 방향 돌리기 (두 손을 같은 쪽 가장자리로)
-  if (!kb) {
+  if (!kb && G.move !== 'simple') {
     const vis = H.filter(h => h.vis && !h.anchor && h.pose !== 'gun');
     let tx = 0;
     if (vis.length === 2) { const a = vis[0].sx - .5, b = vis[1].sx - .5; if (Math.sign(a) === Math.sign(b)) tx = Math.abs(a) < Math.abs(b) ? a : b; }
@@ -832,13 +836,79 @@ function updateLocal(dt) {
     }
   }
 }
+/* 아주 쉬움 조작: 손바닥 = 달리기, 손 위치 = 방향, 주먹 = 자동 오르기·코코넛, 손 휙 = 점프 */
+function nearClimbable(p, range) {
+  let best = null, bd = range;
+  for (const c of cyls) { if (p.y < c.y0 - 1 || p.y > c.y1 + .5) continue; const d = Math.hypot(c.x - p.x, c.z - p.z) - c.r - R; if (d < bd) { bd = d; best = c; } }
+  return best;
+}
+function aimAt(maxAng = .35) {
+  const dir = V(); cam.getWorldDirection(dir);
+  let best = null, ba = maxAng;
+  for (const o of ents.values()) {
+    if (o === me || !o.alive) continue;
+    const to = o.pos.clone().sub(cam.position), a = to.angleTo(dir);
+    if (a < ba && to.length() < 30 && los(cam.position, o.pos)) { ba = a; best = o; }
+  }
+  return best;
+}
+function lobVel(from, to) {
+  const d = to.clone().sub(from), hd = Math.hypot(d.x, d.z) || 1, T = clamp(hd / 14, .3, 1.3);
+  return V(d.x / T, (d.y + .5 * GRAV * T * T) / T, d.z / T);
+}
+function simpleControls(e, dt) {
+  const vis = H.filter(h => h.vis);
+  for (const h of H) if (h.pose !== 'fist') h.sFist = false;
+  if (vis.length) {
+    const ax = vis.reduce((s, h) => s + h.sx, 0) / vis.length - .5;
+    const t = Math.sign(ax) * clamp((Math.abs(ax) - .07) / .26, 0, 1);
+    if (!G.sClimb) e.yaw -= t * 2.3 * dt;
+  }
+  G.simpleJump = vis.some(h => h.vyS < -1.8 && h.pose !== 'gun');
+  const fistH = vis.find(h => h.pose === 'fist');
+  G.simpleRun = !fistH && vis.some(h => h.pose === 'open' || h.pose === 'gun');
+  for (const h of H) if (h.held && h.pose !== 'fist') {
+    const c = h.held; h.held = null;
+    const tgt = aimAt(.4), dir = V(); cam.getWorldDirection(dir);
+    throwCoco(e, c, tgt ? lobVel(c.m.position, tgt.pos) : dir.multiplyScalar(15).add(V(0, 3, 0)));
+  }
+  if (!fistH) {
+    if (G.sClimb) { const c = G.sClimb, o = V(e.pos.x - c.x, 0, e.pos.z - c.z).normalize(); e.vel.set(o.x * 2.6, 3.2, o.z * 2.6); G.sClimb = null; }
+    return false;
+  }
+  if (fistH.held) return false;
+  if (!fistH.sFist) {
+    fistH.sFist = true;
+    if (!G.sClimb) {
+      let c = null, bd = 1.7;
+      for (const q of cocos) if (!q.held && q.m.position.distanceTo(e.pos) < bd) { bd = q.m.position.distanceTo(e.pos); c = q; }
+      if (!c) for (const q of piles) if (Math.hypot(q.x - e.pos.x, q.z - e.pos.z) < 1.9) { c = spawnCoco(e.id, fistH.world, V()); break; }
+      if (c) { fistH.held = c; c.held = fistH; beep(500, .06, .04, 'triangle'); return false; }
+    }
+  }
+  let c = G.sClimb;
+  if (!c) { c = nearClimbable(e.pos, 1.7); if (c) { G.sClimb = c; beep(330, .08, .04, 'triangle', 500); } }
+  if (!c) return false;
+  const dx = e.pos.x - c.x, dz = e.pos.z - c.z, d = Math.hypot(dx, dz) || 1, want = c.r + R + .05;
+  const k = Math.min(1, dt * 8);
+  e.pos.x += (c.x + dx / d * want - e.pos.x) * k; e.pos.z += (c.z + dz / d * want - e.pos.z) * k;
+  e.yaw += angDiff(e.yaw, Math.atan2(dx, dz)) * k;
+  e.vel.set(0, e.pos.y < c.y1 - .5 ? 2.8 : 0, 0);
+  G.pitch += (.35 - G.pitch) * Math.min(1, dt * 3);
+  return true;
+}
 function playerShoot(h) {
   const e = me;
   if (!G.running || !e || !e.alive || G.mode !== 'battle' || G.t < e.fireT) return;
   e.fireT = G.t + .14;
   const ndc = h ? new THREE.Vector2(h.gx / innerWidth * 2 - 1, -(h.gy / innerHeight * 2 - 1)) : new THREE.Vector2(0, 0);
   ray.setFromCamera(ndc, cam);
-  const origin = ray.ray.origin.clone(), dir = ray.ray.direction.clone();
+  const origin = ray.ray.origin.clone(); let dir = ray.ray.direction.clone();
+  if (G.ctrl === 'cam') {
+    let best = null, ba = .12;
+    for (const o of ents.values()) { if (o === e || !o.alive) continue; const to = o.pos.clone().sub(origin), a = to.angleTo(dir); if (a < ba && los(origin, o.pos)) { ba = a; best = o; } }
+    if (best) dir = best.pos.clone().sub(origin).normalize();
+  }
   G.hmAt = h ? [h.gx, h.gy] : [innerWidth / 2, innerHeight / 2];
   const gi = h ? H.indexOf(h) : 1;
   fire(e, origin, dir, fp.guns[gi].localToWorld(V(0, 0, .2)));
@@ -1033,7 +1103,14 @@ function updateHud(dt) {
     h.el.style.transform = `translate(${x}px,${y}px)`;
     h.el.style.setProperty('--t', (camMode ? h.trig * 100 : 0) + '%');
   });
-  $('calmsg').classList.toggle('hidden', !(camMode && calib.n < calib.need));
+  $('calmsg').classList.toggle('hidden', !(camMode && G.move !== 'simple' && calib.n < calib.need));
+  const gd = $('guide');
+  gd.classList.toggle('hidden', !(camMode && G.move === 'simple' && me.alive));
+  if (camMode && G.move === 'simple') {
+    const vis = H.filter(h => h.vis).length;
+    const now = !vis ? '손이 안 보여요 — 손바닥을 카메라에 보여 주세요' : G.sClimb ? '나무 오르는 중 — 손을 펴면 뛰어내려요' : H.some(h => h.held) ? '코코넛 들고 있음 — 손을 펴면 던져요' : G.simpleRun ? '달리는 중' : '멈춤';
+    gd.textContent = now + '  ·  ✋ 달리기  ✊ 멈춤·오르기·줍기  ↔ 손 옮겨 방향  ☝ 휙 올려 점프';
+  }
 }
 function endAdventure() {
   G.adv.done = true; G.running = false;

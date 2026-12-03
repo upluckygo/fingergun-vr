@@ -53,6 +53,7 @@ button.mini{pointer-events:auto;font:700 13px "Noto Sans KR",sans-serif;min-heig
 #dead{position:fixed;inset:0;display:grid;place-content:center;text-align:center;background:rgba(60,10,0,.35);pointer-events:none;gap:6px}
 #dead b{font:52px/1 "Black Han Sans",sans-serif}
 .msg{position:fixed;left:50%;top:64%;transform:translateX(-50%);background:var(--panel);border:1px solid var(--line);padding:10px 18px;border-radius:10px;font-weight:700;pointer-events:none;text-align:center;max-width:90vw}
+#guide{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);background:var(--panel);border:1px solid var(--line);padding:8px 16px;border-radius:12px;font-weight:700;font-size:15px;pointer-events:none;text-align:center;max-width:min(720px,60vw)}
 #cam{position:fixed;right:14px;bottom:14px;width:clamp(170px,22vw,270px);aspect-ratio:4/3;border:1px solid var(--line);border-radius:10px;overflow:hidden;background:#000;display:none}
 #cam video,#cam canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;transform:scaleX(-1)}
 #cam video{opacity:.6}
@@ -117,6 +118,7 @@ a{color:var(--acc)}
 <div id="hm"></div>
 <div id="banner"></div>
 <div id="dead" class="hidden"><b>기절했어요</b><span id="deadby"></span><span>잠시 후 다시 일어나요</span></div>
+<div id="guide" class="hidden"></div>
 <div id="lockmsg" class="msg hidden">화면을 클릭하면 시점 조작을 시작해요 · Esc로 마우스 해제</div>
 <div id="calmsg" class="msg hidden">손바닥을 가슴 앞에 편하게 펴서 잠깐 들고 있어 주세요 (기준 측정 중)</div>
 <div id="cam"><video id="vid" playsinline muted></video><canvas id="ov" width="640" height="480"></canvas><div id="camtxt">카메라 준비 중</div><button id="bCal" class="mini">손 다시 측정</button></div>
@@ -149,17 +151,18 @@ a{color:var(--acc)}
         <label><input type="radio" name="ctrl" value="cam" checked> 카메라 (손)</label>
         <label><input type="radio" name="ctrl" value="mouse"> 키보드·마우스</label>
       </div>
-      <label>손으로 달리는 방식</label>
+      <label>손 조작 난이도</label>
       <div class="radios">
-        <label><input type="radio" name="move" value="easy" checked> 쉬움 — 팔 흔들기</label>
-        <label><input type="radio" name="move" value="gorilla"> 고릴라식 — 땅 밀기</label>
+        <label><input type="radio" name="move" value="simple" checked> 아주 쉬움 — 손바닥만 보이기</label>
+        <label><input type="radio" name="move" value="easy"> 보통 — 팔 흔들기</label>
+        <label><input type="radio" name="move" value="gorilla"> 어려움 — 고릴라식 땅 밀기</label>
       </div>
     </div>
     <div class="sec">
       <h2>혼자 하기</h2>
       <div class="grid">
         <div><label for="bots">AI 원숭이</label><select id="bots"><option>1</option><option>2</option><option selected>4</option><option>6</option><option>8</option></select></div>
-        <div><label for="diff">난이도</label><select id="diff"><option value="easy">쉬움</option><option value="normal" selected>보통</option><option value="hard">어려움</option></select></div>
+        <div><label for="diff">난이도</label><select id="diff"><option value="easy" selected>쉬움</option><option value="normal">보통</option><option value="hard">어려움</option></select></div>
       </div>
       <button class="big" id="bAI">시작</button>
       <h2 style="margin-top:16px">온라인 (술래잡기·대전)</h2>
@@ -173,7 +176,8 @@ a{color:var(--acc)}
   <details>
     <summary>손으로 하는 법</summary>
     <ul>
-      <li><b>달리기 (쉬움)</b> — 두 팔을 위아래로 빠르게 흔들면 앞으로 달려요. 흔들수록 빨라집니다.</li>
+      <li><b>아주 쉬움 (추천)</b> — 손바닥을 카메라에 보이면 원숭이가 알아서 달려요. 손을 화면 왼쪽·오른쪽으로 옮기면 그쪽으로 돌고, 주먹을 쥐면 멈춰요. 나무·덩굴 근처에서 주먹을 쥐면 자동으로 올라가고, 코코넛 더미 근처에서 쥐면 집어요. 손을 펴면 던지거나 뛰어내려요. 손을 위로 휙 올리면 점프.</li>
+      <li><b>달리기 (보통)</b> — 두 팔을 위아래로 빠르게 흔들면 앞으로 달려요. 흔들수록 빨라집니다.</li>
       <li><b>달리기 (고릴라식)</b> — 손바닥을 펴서 손을 아래로 내리면 땅에 닿아요. 땅을 짚은 채 손을 몸 쪽으로 당기면 앞으로, 아래로 밀면 위로 튀어 오릅니다.</li>
       <li><b>방향 바꾸기</b> — 두 손을 함께 화면 왼쪽이나 오른쪽 끝으로 옮기면 그쪽으로 돌아요.</li>
       <li><b>점프</b> — 두 손을 동시에 머리 위로 휙 올리기. 고릴라식에서는 땅을 세게 밀었다 떼면 날아갑니다.</li>
