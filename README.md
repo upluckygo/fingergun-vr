@@ -10,3 +10,9 @@
 - 키보드·마우스로도 플레이 가능
 
 플레이: https://upluckygo.github.io/fingergun-vr/
+
+## 몽키 정글
+
+두 손만으로 원숭이를 조작하는 게임입니다. 술래잡기·바나나 대전·정글 모험 3가지 모드가 있어요.
+
+플레이: https://upluckygo.github.io/fingergun-vr/monkey/

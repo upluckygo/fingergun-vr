@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>몽키 정글</title>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Black+Han+Sans&family=Noto+Sans+KR:wght@400;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: 장난스럽고 짧은 정글 안내
+   IDEA: 원숭이 놀이터 — 손바닥으로 땅을 밀고, 주먹으로 덩굴을 잡는 정글
+   PICTURE: 3D 정글 전체 화면, 메뉴 뒤에서 AI 원숭이들이 술래잡기
+   COLOUR/TYPE: 깊은 정글 초록 + 바나나 노랑 #ffd23f / Black Han Sans + Noto Sans KR
+   LAYOUT: 왼쪽 위 상태, 가운데 위 방·로그, 오른쪽 위 점수판, 오른쪽 아래 카메라 */
+:root{--ink:#fbf8ec;--acc:#ffd23f;--panel:rgba(16,30,18,.86);--line:rgba(255,255,255,.18)}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;background:#7fa27a;color:var(--ink);font:16px/1.5 "Noto Sans KR",system-ui,sans-serif;overflow:hidden;user-select:none}
+#gl{position:fixed;inset:0;width:100%;height:100%;display:block}
+#vig{position:fixed;inset:0;pointer-events:none;background:radial-gradient(ellipse at center,transparent 45%,rgba(200,30,0,.8));opacity:0}
+.hidden{display:none!important}
+.box{background:rgba(10,22,12,.58);border:1px solid var(--line);border-radius:12px;padding:8px 12px;backdrop-filter:blur(3px)}
+#hud{position:fixed;inset:0;pointer-events:none}
+#tl{position:absolute;left:14px;top:14px;width:240px}
+#big{font:30px/1.1 "Black Han Sans",sans-serif}
+#big.it{color:#ff6a3d}#big.safe{color:#9bf07a}
+#sub{font-size:14px;opacity:.9;white-space:nowrap}
+.hpbar{height:10px;border-radius:5px;background:rgba(255,255,255,.15);overflow:hidden;margin:6px 0 2px}
+.hpbar i{display:block;height:100%;width:100%;background:linear-gradient(90deg,#3ad36b,#b8f06a);transition:width .15s}
+#note{font-size:13px;color:var(--acc);min-height:1.4em}
+#tc{position:absolute;left:50%;top:12px;transform:translateX(-50%);text-align:center;width:min(440px,60vw)}
+#room{font-weight:700;font-size:15px;background:rgba(10,22,12,.6);border-radius:8px;padding:4px 12px;display:inline-block}
+#feed{margin-top:8px;display:flex;flex-direction:column;gap:4px;align-items:center}
+#feed div{background:rgba(10,22,12,.6);border-radius:6px;padding:2px 10px;font-size:14px}
+#board{position:absolute;right:14px;top:14px;min-width:200px;font-size:14px}
+#board table{border-collapse:collapse;width:100%}
+#board th{font-weight:400;opacity:.65;text-align:right;padding:0 0 2px 10px}
+#board th:first-child,#board td:first-child{text-align:left;padding-left:0}
+#board td{text-align:right;padding:1px 0 1px 10px;white-space:nowrap;font-variant-numeric:tabular-nums}
+#board tr.me td{color:var(--acc);font-weight:700}
+#board tr.it td:first-child{color:#ff8a5c}
+.dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:6px}
+button.mini{pointer-events:auto;font:700 13px "Noto Sans KR",sans-serif;min-height:32px;padding:0 12px;border-radius:8px;border:1px solid var(--line);background:rgba(10,22,12,.75);color:var(--ink);cursor:pointer}
+#bQuit{position:absolute;left:14px;bottom:14px}
+.xh{position:fixed;left:0;top:0;width:28px;height:28px;margin:-14px 0 0 -14px;pointer-events:none;display:none;color:var(--acc);border:2px solid currentColor;border-radius:50%;filter:drop-shadow(0 0 2px rgba(0,0,0,.9))}
+.xh::before{content:"";position:absolute;left:50%;top:50%;width:4px;height:4px;margin:-2px 0 0 -2px;border-radius:50%;background:currentColor}
+.xh i{position:absolute;left:50%;top:32px;transform:translateX(-50%);width:34px;height:4px;border-radius:2px;background:rgba(255,255,255,.25);overflow:hidden}
+.xh i::after{content:"";position:absolute;inset:0;width:var(--t,0%);background:#fff}
+#hm{position:fixed;left:0;top:0;width:30px;height:30px;margin:-15px 0 0 -15px;pointer-events:none;opacity:0}
+#hm::before,#hm::after{content:"";position:absolute;left:50%;top:50%;width:30px;height:3px;background:#fff;transform:translate(-50%,-50%) rotate(45deg)}
+#hm::after{transform:translate(-50%,-50%) rotate(-45deg)}
+#hm.kill::before,#hm.kill::after{background:#ff3b30}
+#banner{position:fixed;left:0;right:0;top:28%;text-align:center;font:clamp(34px,6.5vw,72px)/1.1 "Black Han Sans",sans-serif;color:#fff;text-shadow:0 3px 18px rgba(0,0,0,.6);pointer-events:none;opacity:0;transition:opacity .3s;padding:0 16px}
+#dead{position:fixed;inset:0;display:grid;place-content:center;text-align:center;background:rgba(60,10,0,.35);pointer-events:none;gap:6px}
+#dead b{font:52px/1 "Black Han Sans",sans-serif}
+.msg{position:fixed;left:50%;top:64%;transform:translateX(-50%);background:var(--panel);border:1px solid var(--line);padding:10px 18px;border-radius:10px;font-weight:700;pointer-events:none;text-align:center;max-width:90vw}
+#cam{position:fixed;right:14px;bottom:14px;width:clamp(170px,22vw,270px);aspect-ratio:4/3;border:1px solid var(--line);border-radius:10px;overflow:hidden;background:#000;display:none}
+#cam video,#cam canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;transform:scaleX(-1)}
+#cam video{opacity:.6}
+#camtxt{position:absolute;left:0;right:0;bottom:0;font-size:13px;padding:3px 8px;background:rgba(0,0,0,.6)}
+#bCal{position:absolute;right:6px;top:6px;min-height:28px;font-size:12px}
+.panel{position:fixed;inset:0;display:grid;place-items:center;padding:16px;background:linear-gradient(rgba(8,20,10,.2),rgba(8,20,10,.55));overflow:auto}
+.card{width:min(800px,100%);background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:clamp(18px,3.5vw,30px);box-shadow:0 20px 60px rgba(0,0,0,.45)}
+h1{font:clamp(36px,6vw,54px)/1.05 "Black Han Sans",sans-serif;margin:0 0 6px;text-wrap:balance}
+h1 span{color:var(--acc)}
+h2{font:20px/1.2 "Black Han Sans",sans-serif;margin:0 0 8px}
+.lead{margin:0 0 14px;opacity:.92}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.sec{border:1px solid var(--line);border-radius:12px;padding:14px}
+label{display:block;font-size:14px;opacity:.85;margin:8px 0 4px}
+input[type=text],select{width:100%;font:16px "Noto Sans KR",sans-serif;min-height:44px;padding:0 12px;border-radius:10px;border:1px solid var(--line);background:rgba(255,255,255,.08);color:var(--ink)}
+select option{color:#111}
+.radios{display:flex;flex-wrap:wrap;gap:8px}
+.radios label{display:flex;align-items:center;gap:8px;margin:0;font-size:15px;opacity:1;cursor:pointer;border:1px solid var(--line);border-radius:10px;padding:8px 12px;min-height:44px}
+.radios label:has(input:checked){border-color:var(--acc);background:rgba(255,210,63,.12)}
+.radios input{width:18px;height:18px;accent-color:var(--acc)}
+.modes label{flex:1 1 160px;flex-direction:column;align-items:flex-start;gap:2px}
+.modes small{opacity:.75;font-size:13px}
+.modes b{display:flex;gap:8px;align-items:center}
+button.big{font:700 17px "Noto Sans KR",sans-serif;min-height:48px;padding:0 18px;border-radius:12px;border:0;background:var(--acc);color:#2a2000;cursor:pointer;width:100%;margin-top:12px}
+button.alt{background:transparent;color:var(--ink);border:1px solid var(--acc)}
+button:disabled{opacity:.45;cursor:not-allowed}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #fff;outline-offset:2px}
+.join{display:flex;gap:8px;margin-top:10px}
+.join input{text-transform:uppercase;letter-spacing:.2em;font-weight:700}
+.join button{width:auto;margin:0;flex:none}
+details{margin-top:14px;border-top:1px solid var(--line);padding-top:10px}
+summary{cursor:pointer;font-weight:700}
+details ul{margin:8px 0 0;padding-left:1.2em;font-size:15px}
+details li{margin:3px 0}
+.hint{font-size:13px;opacity:.72;margin:8px 0 0}
+a{color:var(--acc)}
+#status{margin-top:12px;color:var(--acc);font-weight:700;min-height:1.5em}
+#endp .big{max-width:280px}
+.score{font:56px/1 "Black Han Sans",sans-serif;color:var(--acc);margin:8px 0}
+@media(max-width:640px){.grid{grid-template-columns:minmax(0,1fr)}#board{display:none}#tl{width:190px}}
+@media(prefers-reduced-motion:reduce){#banner{transition:none}}
+</style>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"}}</script>
+</head>
+<body>
+<canvas id="gl"></canvas>
+<div id="vig"></div>
+
+<div id="hud" class="hidden">
+  <div id="tl" class="box">
+    <div id="big"></div>
+    <div class="hpbar" id="hpwrap"><i id="hpfill"></i></div>
+    <div id="sub"></div>
+    <div id="note"></div>
+  </div>
+  <div id="tc"><div id="room"></div><div id="feed"></div></div>
+  <div id="board" class="box"></div>
+  <button id="bQuit" class="mini">나가기</button>
+</div>
+<div class="xh" id="xh0"><i></i></div>
+<div class="xh" id="xh1"><i></i></div>
+<div id="hm"></div>
+<div id="banner"></div>
+<div id="dead" class="hidden"><b>기절했어요</b><span id="deadby"></span><span>잠시 후 다시 일어나요</span></div>
+<div id="lockmsg" class="msg hidden">화면을 클릭하면 시점 조작을 시작해요 · Esc로 마우스 해제</div>
+<div id="calmsg" class="msg hidden">손바닥을 가슴 앞에 편하게 펴서 잠깐 들고 있어 주세요 (기준 측정 중)</div>
+<div id="cam"><video id="vid" playsinline muted></video><canvas id="ov" width="640" height="480"></canvas><div id="camtxt">카메라 준비 중</div><button id="bCal" class="mini">손 다시 측정</button></div>
+
+<div class="panel hidden" id="endp"><div class="card" style="text-align:center">
+  <h1>모험 끝!</h1>
+  <div class="score" id="endscore">0</div>
+  <p id="endline"></p>
+  <button class="big" id="bRetry">다시 하기</button>
+  <button class="big alt" id="bMenu">처음 화면</button>
+</div></div>
+
+<div class="panel" id="start"><div class="card">
+  <h1>몽키 <span>정글</span></h1>
+  <p class="lead">카메라가 두 손만 읽어요. 손바닥으로 땅을 밀어 달리고, 주먹으로 나무와 덩굴을 잡아 오르고, 코코넛을 집어 던지세요. 나는 원숭이입니다.</p>
+
+  <label>게임 모드</label>
+  <div class="radios modes">
+    <label><b><input type="radio" name="mode" value="tag" checked> 술래잡기</b><small>술래 원숭이에게 잡히면 나도 술래. 끝까지 살아남기</small></label>
+    <label><b><input type="radio" name="mode" value="battle"> 바나나 대전</b><small>손가락 총으로 바나나 블래스터, 코코넛 투척</small></label>
+    <label><b><input type="radio" name="mode" value="adventure"> 정글 모험</b><small>3분 안에 황금 바나나 40개 모으기 (혼자)</small></label>
+  </div>
+
+  <div class="grid" style="margin-top:12px">
+    <div>
+      <label for="name">닉네임</label>
+      <input type="text" id="name" maxlength="10" autocomplete="off">
+      <label>조작</label>
+      <div class="radios">
+        <label><input type="radio" name="ctrl" value="cam" checked> 카메라 (손)</label>
+        <label><input type="radio" name="ctrl" value="mouse"> 키보드·마우스</label>
+      </div>
+      <label>손으로 달리는 방식</label>
+      <div class="radios">
+        <label><input type="radio" name="move" value="easy" checked> 쉬움 — 팔 흔들기</label>
+        <label><input type="radio" name="move" value="gorilla"> 고릴라식 — 땅 밀기</label>
+      </div>
+    </div>
+    <div class="sec">
+      <h2>혼자 하기</h2>
+      <div class="grid">
+        <div><label for="bots">AI 원숭이</label><select id="bots"><option>1</option><option>2</option><option selected>4</option><option>6</option><option>8</option></select></div>
+        <div><label for="diff">난이도</label><select id="diff"><option value="easy">쉬움</option><option value="normal" selected>보통</option><option value="hard">어려움</option></select></div>
+      </div>
+      <button class="big" id="bAI">시작</button>
+      <h2 style="margin-top:16px">온라인 (술래잡기·대전)</h2>
+      <label for="obots">방에 함께 넣을 AI</label>
+      <select id="obots"><option selected>0</option><option>2</option><option>4</option></select>
+      <button class="big alt" id="bHost">방 만들기</button>
+      <div class="join"><input type="text" id="code" maxlength="4" placeholder="코드" aria-label="방 코드"><button class="big alt" id="bJoin">참가</button></div>
+    </div>
+  </div>
+
+  <details>
+    <summary>손으로 하는 법</summary>
+    <ul>
+      <li><b>달리기 (쉬움)</b> — 두 팔을 위아래로 빠르게 흔들면 앞으로 달려요. 흔들수록 빨라집니다.</li>
+      <li><b>달리기 (고릴라식)</b> — 손바닥을 펴서 손을 아래로 내리면 땅에 닿아요. 땅을 짚은 채 손을 몸 쪽으로 당기면 앞으로, 아래로 밀면 위로 튀어 오릅니다.</li>
+      <li><b>방향 바꾸기</b> — 두 손을 함께 화면 왼쪽이나 오른쪽 끝으로 옮기면 그쪽으로 돌아요.</li>
+      <li><b>점프</b> — 두 손을 동시에 머리 위로 휙 올리기. 고릴라식에서는 땅을 세게 밀었다 떼면 날아갑니다.</li>
+      <li><b>잡기·오르기</b> — 나무, 덩굴, 나무판 가장자리, 땅에 손을 대고 주먹을 쥐면 붙잡아요. 쥔 채로 손을 아래로 당기면 몸이 올라가고, 손을 펴면 놓아요.</li>
+      <li><b>코코넛</b> — 코코넛 더미에 손을 대고 주먹을 쥐면 집어요. 휘두르다 손을 펴면 날아갑니다.</li>
+      <li><b>바나나 블래스터 (대전)</b> — 검지만 펴고 엄지를 세운 손가락 총으로 조준, 엄지를 내리면 발사.</li>
+      <li><b>술래</b> — 술래는 손이나 몸으로 다른 원숭이를 건드리면 잡아요.</li>
+      <li><b>키보드</b> — WASD 이동, 마우스 시점, Space 점프, F 누른 채 W/S로 나무 오르기, E 코코넛 집기·던지기, 클릭 발사.</li>
+    </ul>
+    <p class="hint">책상에 앉아서도 할 수 있어요. 카메라에서 60cm~1m 떨어져 두 손이 화면에 다 들어오게 해 주세요.</p>
+  </details>
+  <p class="hint"><a href="../">← 핑거건 아레나로 가기</a></p>
+  <div id="status" role="status"></div>
+</div></div>
+
+<script type="module" src="game.js"></script>
+</body>
+</html>
