@@ -642,10 +642,21 @@ const vid = $('vid'), ov = $('ov'), octx = ov.getContext('2d');
 let handsModel = null, handRes = null, lastVT = -1;
 const calib = { n: 0, need: 25, palm: 0 };
 const H = [0, 1].map(i => ({ el: $('xh' + i), vis: false, seen: 0, pose: 'open', cand: 'open', candN: 0, off: V(i ? .28 : -.28, -.25, -.42), offS: V(i ? .28 : -.28, -.25, -.42), world: V(), prevWorld: V(), vel: V(), anchor: null, an: null, grab: false, held: null, sy: .5, vyS: 0, sx: .5, gx: 0, gy: 0, trig: 0, cocked: true }));
+async function openCamera(st) {
+  const back = (document.querySelector('input[name=facing]:checked') || {}).value === 'back';
+  const size = { width: 640, height: 480 };
+  if (!back) return navigator.mediaDevices.getUserMedia({ video: { ...size, facingMode: 'user' }, audio: false });
+  try { return await navigator.mediaDevices.getUserMedia({ video: { ...size, facingMode: { exact: 'environment' } }, audio: false }); }
+  catch (e) {
+    if (e.name !== 'OverconstrainedError' && e.name !== 'NotFoundError') throw e;
+    st.textContent = '뒷카메라를 찾지 못해 기본 카메라로 켰어요';
+    return navigator.mediaDevices.getUserMedia({ video: size, audio: false });
+  }
+}
 async function startCam(st) {
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw new Error('이 브라우저에서는 카메라를 쓸 수 없어요. 크롬으로 열어 주세요.');
   st.textContent = '카메라 권한을 허용해 주세요…';
-  const stream = await navigator.mediaDevices.getUserMedia({ video: { width: 640, height: 480, facingMode: 'user' }, audio: false });
+  const stream = await openCamera(st);
   vid.srcObject = stream; await vid.play();
   st.textContent = '손 인식 모델 불러오는 중… (처음엔 10~20초)';
   const Vn = await import(MP + '/vision_bundle.mjs');
