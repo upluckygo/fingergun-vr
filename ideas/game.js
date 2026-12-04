@@ -164,7 +164,7 @@ const sfx = {
   coin() { tone(988, 0.08, 'square', 0.06); setTimeout(() => tone(1319, 0.2, 'square', 0.06), 80); },
   jump() { tone(420, 0.12, 'sine', 0.05, 300); },
 };
-const opts = { tts: true, mode: 'vr', bots: 5, turns: 8 };
+const opts = { tts: true, mode: 'vr', bots: 5, cam: true, steps: true, stepSens: 'mid' };
 function say(text) {
   if (!opts.tts || !window.speechSynthesis) return;
   try { speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(text); u.lang = 'ko-KR'; u.rate = 1.15; u.pitch = 1.1; speechSynthesis.speak(u); } catch (e) { }
@@ -260,7 +260,7 @@ function hurt(c, amt, cause, knock) {
 }
 function kill(c) {
   if (!c.alive) return;
-  c.alive = false; c.hp = 0; c.deadT = 0;
+  c.alive = false; c.hp = 0; c.deadT = 0; c.rank = aliveChars().length + 1; if (c === player) player.surviveT = G.roundT;
   if (c === player) { sfx.die(); banner('탈락!', `${c.dmgCause || '재앙'} 때문에 쓰러졌어요 · 유령으로 구경 중`, '#ff5a4e', 3.5); }
   else msg(`${c.name} 탈락 (${c.dmgCause || '재앙'})`);
 }
@@ -305,9 +305,10 @@ function warnRing(p, r, color = 0xff3b30) {
 }
 
 // 떨어지는 물체(운석·지진 바위·폭탄 투하)
-function spawnFaller(owner, target, { r = 3, dmg = 40, time = 1.8, cause = '운석', size = 0.8, color = 0x6b4b3a, glow = 0xff5a00, ringCol = 0xff3b30 } = {}) {
+function spawnFaller(owner, target, { r = 3, dmg = 40, time = 1.8, cause = '운석', size = 0.8, color = 0x6b4b3a, glow = 0xff5a00, ringCol = 0xff3b30, label = '' } = {}) {
   const ring = warnRing(target, r, ringCol);
   const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(size, 0), lam(color, { emissive: glow, emissiveIntensity: 0.9 }));
+  if (label) { const lb = labelSprite(label, '#ffe066', 0.9); lb.position.y = size + 0.5; rock.add(lb); }
   const from = V(target.x + rand(-12, 12), 45, target.z + rand(-12, 12)); rock.position.copy(from); scene.add(rock);
   const gy = () => Math.max(groundY(target.x, target.z, 50), waterY);
   let t = 0;
@@ -315,7 +316,7 @@ function spawnFaller(owner, target, { r = 3, dmg = 40, time = 1.8, cause = '운�
     owner, dangerPos: target, dangerR: r + 0.8,
     update(dt) {
       t += dt; const k = Math.min(1, t / time); ring.set(k);
-      rock.position.lerpVectors(from, V(target.x, gy() + size * 0.5, target.z), k * k); rock.rotation.x += dt * 5; rock.rotation.y += dt * 3;
+      rock.position.lerpVectors(from, V(target.x, gy() + size * 0.5, target.z), k * k); if (!label) { rock.rotation.x += dt * 5; rock.rotation.y += dt * 3; } else rock.rotation.y += dt * 2;
       if (k >= 1) { explode(V(target.x, gy() + 0.5, target.z), r, dmg, cause, owner); return false; }
       return true;
     },
@@ -361,11 +362,13 @@ function spawnMonster(owner, kind, p) {
     for (const s of [-1, 1]) { const e = new THREE.Mesh(new THREE.SphereGeometry(0.07, 6, 4), basic(0x111111)); e.position.set(s * 0.35, 0.8, -1.2); g.add(e); }
     Object.assign(m, { r: 0.8, speed: 1.6, dmg: 25, knock: 6, cause: '상어' });
   } else if (kind === 'named') {
-    const col = new THREE.Color().setHSL(Math.random(), 0.7, 0.6);
+    const cfg = p.cfg || {}; const sz = cfg.size || 1;
+    const col = new THREE.Color().setHSL(hueOf(p.nameText || '?'), 0.7, 0.6);
     const b = new THREE.Mesh(new THREE.SphereGeometry(0.85, 16, 12), lam(col)); b.position.y = 0.85; b.scale.y = 1.1; g.add(b);
     for (const s of [-1, 1]) { const w = new THREE.Mesh(new THREE.SphereGeometry(0.2, 8, 6), basic(0xffffff)); w.position.set(s * 0.3, 1.15, -0.72); g.add(w); const p2 = new THREE.Mesh(new THREE.SphereGeometry(0.1, 6, 5), basic(0x111111)); p2.position.set(s * 0.3, 1.15, -0.9); g.add(p2); }
     const lb = labelSprite(m.nameText = p.nameText || '???', '#ffe066', 1.2); lb.position.y = 2.3; g.add(lb);
-    Object.assign(m, { r: 0.85, speed: rand(2, 3), dmg: 10, knock: 8, cause: p.nameText || '정체불명' });
+    g.scale.setScalar(sz); lb.scale.multiplyScalar(1 / Math.max(0.5, sz) * Math.max(1, sz * 0.7));
+    Object.assign(m, { r: 0.85 * sz, speed: cfg.speed || rand(2, 3), dmg: cfg.dmg || 10, knock: 5 + 3 * sz, cause: p.nameText || '정체불명', life: cfg.life || 24 });
   }
   g.position.copy(m.pos); scene.add(g);
   m.update = dt => monsterUpdate(m, dt);
@@ -387,7 +390,7 @@ function monsterUpdate(m, dt) {
     m.move.copy(d);
     m.mesh.rotation.y = Math.atan2(-d.x, -d.z);
     const reach = m.r + 0.45;
-    const yOk = m.fly ? Math.abs((target.pos.y + 0.8) - m.pos.y) < 1.6 : Math.abs(target.pos.y - m.pos.y) < (m.kind === 'dino' ? 3 : 1.3);
+    const yOk = m.fly ? Math.abs((target.pos.y + 0.8) - m.pos.y) < 1.6 : Math.abs(target.pos.y - m.pos.y) < (m.kind === 'dino' ? 3 : 1.3 * Math.max(1, m.r / 0.85));
     if (dist < reach && yOk) {
       if (m.kind === 'bee') hurt(target, m.dmg * dt, m.cause);
       else if (m.hitCD <= 0) { m.hitCD = 1; hurt(target, m.dmg, m.cause, knockFrom(m.pos, target, m.knock, 2.5)); if (m.kind === 'dino') { sfx.boom(m.pos); env.shake = Math.max(env.shake, 0.4); } else tone(140, 0.12, 'square', 0.08, -40, m.pos); }
@@ -701,9 +704,196 @@ function evShield(writer, p) {
   }
 }
 
+// ---------- AI 단어 분석 → 소환 ----------
+// 사전에 없는 단어를 뜻(동물·탈것·음식·사람·불 …)과 꾸밈말(거대한·떼·비 …)로 분석해 알맞은 재앙을 만든다.
+// 크롬 내장 AI(Gemini Nano)가 켜진 기기에서는 모르는 단어를 그 AI에게도 물어본다.
+function hashStr(t) { let h = 2166136261; for (const ch of t) { h ^= ch.codePointAt(0); h = Math.imul(h, 16777619); } return h >>> 0; }
+const hueOf = t => (hashStr(t) % 360) / 360;
+const LEX = {
+  giant: ['코끼리', '고래', '곰', '하마', '코뿔소', '기린', '고릴라', '킹콩', '용', '드래곤', '괴물', '괴수', '고질라', '거인', '트롤', '매머드', '빅풋', '예티', '크라켄', '문어', '오징어', 'elephant', 'whale', 'bear', 'hippo', 'gorilla', 'kingkong', 'dragon', 'monster', 'godzilla', 'giant', 'troll', 'octopus'],
+  beast: ['고양이', '강아지', '개', '멍멍이', '쥐', '토끼', '닭', '병아리', '오리', '펭귄', '원숭이', '햄스터', '다람쥐', '여우', '늑대', '돼지', '양', '염소', '뱀', '개구리', '새', '비둘기', '까마귀', '박쥐', '사자', '호랑이', '치타', '표범', '악어', '하이에나', '말', '소', '젖소', '캥거루', '판다', '너구리', '고슴도치', '거북이', '공작', '독수리', '부엉이', '앵무새', '수달', '유니콘', 'cat', 'dog', 'puppy', 'rat', 'mouse', 'rabbit', 'chicken', 'duck', 'penguin', 'monkey', 'hamster', 'fox', 'wolf', 'pig', 'sheep', 'goat', 'snake', 'frog', 'bird', 'bat', 'lion', 'tiger', 'crocodile', 'horse', 'cow', 'panda', 'turtle', 'eagle', 'owl', 'unicorn'],
+  swarm: ['모기', '파리', '개미', '나비', '메뚜기', '바퀴벌레', '벌레', '곤충', '지렁이', '애벌레', '무당벌레', '잠자리', '반딧불', '진드기', '세균', '바이러스', 'mosquito', 'fly', 'ant', 'ants', 'butterfly', 'bug', 'bugs', 'insect', 'cockroach', 'worm', 'virus', 'germ'],
+  person: ['선생님', '쌤', '경찰', '도둑', '닌자', '해적', '군인', '의사', '엄마', '아빠', '교장', '교장선생님', '학생', '친구', '공주', '왕', '여왕', '기사', '마법사', '마녀', '광대', '산타', '할머니', '할아버지', '아기', '형', '누나', '언니', '오빠', '동생', '유튜버', '아이돌', '복서', '축구선수', '요리사', 'teacher', 'police', 'thief', 'ninja', 'pirate', 'soldier', 'doctor', 'mom', 'dad', 'princess', 'king', 'queen', 'knight', 'wizard', 'witch', 'clown', 'santa', 'baby'],
+  robot: ['로봇', '안드로이드', '터미네이터', '기계', '사이보그', '외계인', '에일리언', '좀비왕', '해골', '유령', '귀신', '뱀파이어', '미라', 'robot', 'android', 'cyborg', 'alien', 'skeleton', 'ghost', 'vampire', 'mummy'],
+  vehicle: ['자동차', '차', '트럭', '버스', '기차', '열차', '지하철', 'ktx', '탱크', '오토바이', '자전거', '택시', '구급차', '소방차', '경찰차', '롤러코스터', '불도저', '포크레인', '굴착기', '레이싱카', '스쿨버스', '카트', 'car', 'truck', 'bus', 'train', 'subway', 'tank', 'bike', 'motorcycle', 'taxi', 'ambulance', 'bulldozer'],
+  missile: ['미사일', '로켓', '포탄', '대포', '수류탄', '총알', '폭격', '비행기', '전투기', '헬리콥터', '드론', '유에프오', 'ufo', '우주선', '인공위성', 'missile', 'rocket', 'cannon', 'grenade', 'plane', 'jet', 'helicopter', 'drone', 'spaceship'],
+  food: ['피자', '햄버거', '치킨', '라면', '떡볶이', '김밥', '케이크', '사탕', '초콜릿', '아이스크림', '수박', '바나나', '도넛', '빵', '과자', '우유', '콜라', '사이다', '감자', '고구마', '당근', '양파', '토마토', '딸기', '포도', '귤', '오렌지', '복숭아', '떡', '만두', '짜장면', '짬뽕', '스파게티', '핫도그', '쿠키', '젤리', '마카롱', '팝콘', '계란', '달걀', '치즈', '소시지', '삼겹살', 'pizza', 'burger', 'hamburger', 'chicken', 'ramen', 'cake', 'candy', 'chocolate', 'icecream', 'watermelon', 'banana', 'donut', 'bread', 'cookie', 'potato', 'egg', 'cheese', 'jelly', 'popcorn'],
+  object: ['피아노', '냉장고', '책상', '의자', '모루', '금고', '볼링공', '축구공', '공', '책', '벽돌', '컴퓨터', '노트북', '핸드폰', '휴대폰', 'tv', '텔레비전', '세탁기', '침대', '소파', '시계', '자판기', '변기', '가방', '신발', '우산', '연필', '지우개', '교과서', '시험지', '숙제', '상자', '박스', '통', '항아리', '화분', '선물', '돈', '금', '다이아몬드', '보석', 'piano', 'fridge', 'desk', 'chair', 'anvil', 'safe', 'ball', 'book', 'brick', 'computer', 'phone', 'box', 'toilet', 'money', 'gold', 'diamond'],
+  fire: ['불', '화재', '불꽃', '화염', '불길', '태양', '해', '더위', '폭염', '용가리', '불덩이', '불새', '피닉스', '지옥', 'fire', 'flame', 'sun', 'heat', 'hell', 'phoenix', 'inferno'],
+  poison: ['독', '독가스', '가스', '방사능', '산성', '산성비', '오염', '쓰레기', '방귀', '똥', '스컹크', '늪', '슬라임', 'poison', 'gas', 'acid', 'toxic', 'radiation', 'trash', 'fart', 'slime', 'swamp'],
+  nuke: ['핵', '핵폭탄', '원자폭탄', '수소폭탄', '대폭발', '빅뱅', '종말', '멸망', 'nuke', 'nuclear', 'atomic', 'apocalypse', 'bigbang'],
+  good: ['사랑', '행복', '음악', '노래', '꽃', '무지개', '천사', '하트', '평화', '희망', '웃음', '응원', '박수', '친절', 'love', 'happy', 'music', 'song', 'flower', 'rainbow', 'angel', 'heart', 'peace', 'hope'],
+};
+const SIZE_UP = ['거대한', '거대', '초거대', '왕', '큰', '대왕', '슈퍼', '메가', '킹', '자이언트', 'giant', 'big', 'mega', 'super', 'huge', 'king'];
+const SIZE_DN = ['작은', '미니', '아기', '꼬마', '쪼꼬미', '꼬꼬마', 'tiny', 'mini', 'baby', 'little', 'small'];
+const MANY = ['떼', '들', '무리', '군단', '부대', '천마리', '백마리', '대군', '가족', 'army', 'swarm', 'horde', 'herd'];
+const RAIN = ['비', '폭풍', '소나기', '폭우', '우박', '눈', 'rain', 'storm', 'shower'];
+const BOOM = ['폭탄', 'bomb'];
+const CAT_INFO = {
+  giant: { d: '거대 생물', tip: '큰 놈이 쫓아와요! 높은 곳으로!' },
+  beast: { d: '동물 떼', tip: '동물들이 몰려와요! 도망치세요!' },
+  swarm: { d: '벌레 떼', tip: '작고 빠른 떼가 몰려와요!' },
+  person: { d: '사람들', tip: '저 사람들한테 잡히면 아파요!' },
+  robot: { d: '괴상한 녀석들', tip: '빠르게 쫓아와요! 계속 달리세요!' },
+  vehicle: { d: '돌진하는 탈것', tip: '옆으로 피하세요!' },
+  missile: { d: '하늘에서 폭격', tip: '빨간 원 밖으로!' },
+  food: { d: '음식 비', tip: '떨어지는 음식에 맞지 마세요!' },
+  object: { d: '물건이 떨어짐', tip: '빨간 원 밖으로 피하세요!' },
+  fire: { d: '불바다', tip: '불붙은 자리를 피하세요!' },
+  poison: { d: '독 웅덩이', tip: '초록 웅덩이에 들어가지 마세요!' },
+  nuke: { d: '초대형 폭발', tip: '최대한 멀리 도망쳐요!!' },
+  good: { d: '좋은 기운', tip: '모두 체력이 조금 회복됐어요' },
+};
+const CATS = Object.keys(CAT_INFO);
+function lexFind(core) {
+  const n = norm(core); if (!n) return null;
+  for (const c of CATS) for (const w of LEX[c]) if (norm(w) === n) return c;
+  let best = null, bl = 0;
+  for (const c of CATS) for (const w of LEX[c]) { const nw = norm(w); if (nw.length >= 2 && n.includes(nw) && nw.length > bl) { best = c; bl = nw.length; } }
+  return best;
+}
+// 꾸밈말 떼어내기: "거대한 고양이 떼" → 크기↑, 수↑, 핵심 '고양이'
+function analyzeWord(raw) {
+  let t = norm(raw), size = 1, many = 1, rain = false, boom = false;
+  for (let k = 0; k < 3; k++) {
+    let hit = false;
+    for (const m of SIZE_UP) if (t.startsWith(norm(m)) && t.length > norm(m).length) { size *= 1.8; t = t.slice(norm(m).length); hit = true; break; }
+    for (const m of SIZE_DN) if (t.startsWith(norm(m)) && t.length > norm(m).length) { size *= 0.6; t = t.slice(norm(m).length); hit = true; break; }
+    for (const m of MANY) if (t.endsWith(norm(m)) && t.length > norm(m).length + 1) { many *= 2.2; t = t.slice(0, -norm(m).length); hit = true; break; }
+    for (const m of RAIN) if (t.endsWith(norm(m)) && t.length > norm(m).length + 1) { rain = true; t = t.slice(0, -norm(m).length); hit = true; break; }
+    for (const m of BOOM) if (t.endsWith(norm(m)) && t.length > norm(m).length + 1) { boom = true; t = t.slice(0, -norm(m).length); hit = true; break; }
+    if (!hit) break;
+  }
+  // 꾸밈말을 떼고 나니 원래 사전 단어라면 그 단어로 (예: "거대한 운석" → 운석 ×2)
+  const lx = CATS.find(c => LEX[c].some(w => norm(w) === t)) || null;
+  const known = lx ? null : matchIn(t, WORDS);
+  let cat = lx || (known ? null : lexFind(t)), guessed = false;
+  if (!known && !cat) { cat = ['beast', 'object', 'vehicle', 'giant', 'person'][hashStr(t) % 5]; guessed = true; }
+  if (rain && cat && !['fire', 'poison', 'nuke', 'good'].includes(cat)) cat = cat === 'food' ? 'food' : 'object_rain';
+  if (boom) cat = 'missile';
+  return { core: t || norm(raw), known, cat, size, many, rain, boom, guessed };
+}
+async function aiClassify(text) {
+  try {
+    const LM = window.LanguageModel || (window.ai && window.ai.languageModel); if (!LM) return null;
+    if (LM.availability && (await LM.availability()) !== 'available') return null;
+    const s = await LM.create();
+    const q = `게임에서 플레이어가 "${text}"라고 외쳤어. 이게 어떤 종류인지 다음 중 딱 하나만 영어 소문자로 답해: ${CATS.join(', ')}`;
+    const r = await Promise.race([s.prompt(q), new Promise(res => setTimeout(() => res(''), 2500))]);
+    try { s.destroy(); } catch (e) { }
+    const low = String(r).toLowerCase(); return CATS.find(c => low.includes(c)) || null;
+  } catch (e) { return null; }
+}
+
+function evCreatures(text, p, { n = 3, size = 1, speed = 3, dmg = 10, life = 24 }) {
+  const ev = addEvent('named', text, life, () => { });
+  const count = clamp(Math.round(n * p), 1, 18);
+  for (let i = 0; i < count; i++) {
+    const pos = Math.random() < 0.5 ? randIslandPoint(R - 4) : (() => { const a = rand(0, TAU); return V(Math.cos(a) * (R - 3), 0, Math.sin(a) * (R - 3)); })();
+    pos.y = groundY(pos.x, pos.z, 50) + 5; pos.nameText = text; pos.cfg = { size, speed: speed * rand(0.85, 1.15), dmg, life };
+    spawnMonster(ev, 'named', pos);
+  }
+}
+function evRainOf(text, p, { n = 12, r = 2.4, dmg = 25, size = 0.8 }) {
+  let left = Math.round(n * p), acc = 0; const hue = hueOf(text);
+  const ev = addEvent('named', text, 12, dt => {
+    acc += dt; const every = 7 / Math.max(1, Math.round(n * p));
+    while (left > 0 && acc > every) { acc -= every; left--; spawnFaller(ev, islandTarget(), { r, dmg, cause: text, size, color: new THREE.Color().setHSL(hue, 0.6, 0.55).getHex(), glow: 0x000000, label: text }); }
+  });
+}
+function evCharge(text, p, { n = 5, size = 1.3, speed = 11, dmg = 36 }) {
+  let left = Math.round(n * p), acc = 0.3; const hue = hueOf(text);
+  const ev = addEvent('named', text, 12, dt => {
+    acc += dt;
+    while (left > 0 && acc > 1.1) {
+      acc -= 1.1; left--;
+      const a = rand(0, TAU), start = V(Math.cos(a) * (R + 2), 0, Math.sin(a) * (R + 2));
+      const tgt = islandTarget(); const dir = V(tgt.x - start.x, 0, tgt.z - start.z).normalize();
+      const g = new THREE.Group(); const mat = lam(new THREE.Color().setHSL(hue, 0.65, 0.5));
+      const body = new THREE.Mesh(new THREE.BoxGeometry(size * 1.4, size, size * 2.6), mat); body.position.y = size * 0.8; g.add(body);
+      const top = new THREE.Mesh(new THREE.BoxGeometry(size * 1.1, size * 0.6, size * 1.2), lam(0xcfe8ff)); top.position.set(0, size * 1.55, size * 0.2); g.add(top);
+      for (const sx of [-1, 1]) for (const sz of [-1, 1]) { const w = new THREE.Mesh(new THREE.CylinderGeometry(size * 0.35, size * 0.35, 0.25, 10), lam(0x222222)); w.rotation.z = Math.PI / 2; w.position.set(sx * size * 0.75, size * 0.35, sz * size * 0.9); g.add(w); }
+      const lb = labelSprite(text, '#ffe066', 1.1); lb.position.y = size * 2.4; g.add(lb);
+      g.rotation.y = Math.atan2(-dir.x, -dir.z); scene.add(g);
+      const pos = start.clone(); let t = 0;
+      const e = addEnt({
+        owner: ev, dangerPos: pos, dangerR: 3.5, boulderDir: dir,
+        update(dt2) {
+          t += dt2; pos.addScaledVector(dir, speed * dt2);
+          const gy = Math.max(terrainY(pos.x, pos.z), groundY(pos.x, pos.z, pos.y + 0.6, 0.8)); pos.y += (gy - pos.y) * Math.min(1, dt2 * 10);
+          g.position.copy(pos);
+          for (const c of chars) if (c.alive && Math.hypot(c.pos.x - pos.x, c.pos.z - pos.z) < size * 1.2 + c.r && c.pos.y < pos.y + size * 1.8) { if (!e.hit.has(c)) { e.hit.add(c); hurt(c, dmg, text, V(dir.x * 10, 5, dir.z * 10)); tone(220, 0.25, 'square', 0.1, -120, pos); } }
+          if (Math.random() < dt2 * 4) tone(rand(300, 360), 0.12, 'sawtooth', 0.03, 0, pos);
+          return t < 9 && Math.hypot(pos.x, pos.z) < R + 5;
+        },
+        dispose() { scene.remove(g); mat.dispose(); },
+      });
+      e.hit = new Set();
+    }
+  });
+}
+function evZones(text, p, { n = 6, color = 0xff6a00, dps = 20, r = 2.6 }) {
+  const ev = addEvent('named', text, 15, () => { });
+  for (let i = 0; i < Math.round(n * p); i++) {
+    const c0 = islandTarget(); const gy = groundY(c0.x, c0.z, 50);
+    const g = new THREE.Group(); g.position.set(c0.x, gy + 0.05, c0.z);
+    const disc = new THREE.Mesh(new THREE.CircleGeometry(r, 28), basic(color, { transparent: true, opacity: 0.55, depthWrite: false })); disc.rotation.x = -Math.PI / 2; g.add(disc);
+    const flames = [];
+    for (let k = 0; k < 7; k++) { const f = new THREE.Mesh(new THREE.ConeGeometry(0.35, 1.2, 6), basic(color, { transparent: true, opacity: 0.8 })); const a = rand(0, TAU), rr0 = rand(0, r * 0.8); f.position.set(Math.cos(a) * rr0, 0.6, Math.sin(a) * rr0); g.add(f); flames.push(f); }
+    scene.add(g); let t = 0;
+    addEnt({
+      owner: ev, dangerPos: V(c0.x, 0, c0.z), dangerR: r + 0.5,
+      update(dt) {
+        t += dt; flames.forEach((f, k) => { f.scale.y = 0.7 + Math.abs(Math.sin(t * 6 + k)) * 0.8; });
+        for (const c of chars) if (c.alive && Math.hypot(c.pos.x - c0.x, c.pos.z - c0.z) < r && c.pos.y < gy + 1) hurt(c, dps * dt, text);
+        return true;
+      },
+      dispose() { scene.remove(g); },
+    });
+  }
+}
+function runCategory(a, text, p) {
+  const s = a.size, m = a.many;
+  switch (a.cat) {
+    case 'giant': return evCreatures(text, p, { n: 1 * m, size: 2.3 * s, speed: 3.2, dmg: 32 });
+    case 'beast': return evCreatures(text, p, { n: 4 * m, size: 0.75 * s, speed: 4.2, dmg: 10 });
+    case 'swarm': return evCreatures(text, p, { n: 12 * m, size: 0.32 * s, speed: 5, dmg: 4 });
+    case 'person': return evCreatures(text, p, { n: 3 * m, size: 1 * s, speed: 3.6, dmg: 14 });
+    case 'robot': return evCreatures(text, p, { n: 3 * m, size: 1.05 * s, speed: 5, dmg: 16 });
+    case 'vehicle': return evCharge(text, p, { n: 5 * m, size: 1.3 * s, speed: 11, dmg: 38 });
+    case 'missile': return evRainOf(text, p, { n: 10 * m, r: 3.4 * Math.sqrt(s), dmg: 40, size: 0.7 * s });
+    case 'food': return evRainOf(text, p, { n: 16 * m, r: 2 * Math.sqrt(s), dmg: 16, size: 0.9 * s });
+    case 'object': case 'object_rain': return evRainOf(text, p, { n: (a.cat === 'object_rain' ? 18 : 12) * m, r: 2.4 * Math.sqrt(s), dmg: 26, size: 0.8 * s });
+    case 'fire': return evZones(text, p, { n: 6 * m, color: 0xff6a00, dps: 22 });
+    case 'poison': return evZones(text, p, { n: 7 * m, color: 0x5cd65c, dps: 15 });
+    case 'nuke': { const ev = addEvent('named', text, 6, () => { }); spawnFaller(ev, randIslandPoint(10), { r: 9 * Math.sqrt(s), dmg: 80, time: 4.5, cause: text, size: 1.6, label: text }); return; }
+    case 'good': for (const c of chars) if (c.alive) { c.hp = Math.min(100, c.hp + 20 * p); sparkleFx(c.pos, 0xff8ad8); } tone(988, 0.3, 'sine', 0.1, 300); return;
+  }
+}
+// 사전에 없는 단어 소환 (writer가 말한 원문 text)
+async function summonUnknown(writer, text, power) {
+  const p = power > 1 ? 1.7 : 1;
+  const a = analyzeWord(text);
+  if (a.known) { const pw = (a.size > 1 ? 2 : power); applyWord(writer, a.known, a.known.n, pw); return; }
+  if (a.guessed) {
+    msg(`🤖 '${text}' 분석 중…`);
+    const c = await aiClassify(text); if (c) { a.cat = c; a.guessed = false; a.viaAI = true; }
+    if (G.state !== 'playing') return;
+  }
+  const before = events.length;
+  runCategory(a, text, p);
+  lastUserEvents = events.slice(before).filter(e => e.name);
+  const info = CAT_INFO[a.cat === 'object_rain' ? 'object' : a.cat] || CAT_INFO.beast;
+  const mods = [a.size > 1.2 ? '거대' : a.size < 0.8 ? '꼬마' : '', a.many > 1 ? '떼' : '', power > 1 ? '×2' : ''].filter(Boolean).join(' · ');
+  banner(`${writer === player ? '나' : writer.name}: 🤖 ${text}`, `AI 분석 → ${a.cat === 'object_rain' ? `${text} 비` : info.d}${mods ? ` (${mods})` : ''}${a.guessed ? ' · 추측' : ''} · ${info.tip}`, '#ffc83d', 3.2);
+  sfx.word();
+  if (writer !== player) say(`${writer.name}, ${text}`);
+}
+
 // ---------- 단어 적용 ----------
 let lastUserEvents = [];
 function applyWord(writer, word, text, power = 1) {
+  if (!word) { summonUnknown(writer, text, power); return; }
   const before = events.length;
   const p = power > 1 ? 1.7 : 1;
   if (word) { word.run(writer, p); if (!save.found[word.k]) { save.found[word.k] = 1; if (writer === player || player.alive) { save.cash += 15; sfx.coin(); msg(`📖 도감 등록! ${word.e} ${word.n} +15코인`); } persist(); } }
@@ -771,10 +961,10 @@ function drawHUD() {
     // 라운드·단어
     panel(372, 14, 280, 64);
     x.textAlign = 'center'; x.fillStyle = '#ffc83d'; x.font = `28px ${FONT}`;
-    x.fillText(`단어 ${Math.min(G.turn, opts.turns)} / ${opts.turns}`, 512, 36);
-    x.fillStyle = '#fff'; x.font = `19px ${FONT}`; x.fillText(`${G.round}라운드 · 생존 ${aliveChars().length}명`, 512, 62);
+x.fillText(`생존 ${aliveChars().length} / ${chars.length}명`, 512, 36);
+    x.fillStyle = '#fff'; x.font = `19px ${FONT}`; x.fillText(`${G.round}라운드 · 단어 ${G.turn}개째${G.turn >= FRENZY ? ' · 🔥폭주' : ''}`, 512, 62);
     // 진행 중 재앙
-    const act = [...new Set(events.filter(e => e.name).map(e => { const w = WORDS.find(q => q.n === e.name); return `${w ? w.e : '❓'} ${e.name}`; }))];
+    const act = [...new Set(events.filter(e => e.name).map(e => { const w = WORDS.find(q => q.n === e.name); return `${w ? w.e : '🤖'} ${e.name}`; }))];
     if (act.length) {
       panel(708, 14, 300, 30 + Math.min(4, act.length) * 30);
       x.textAlign = 'left'; x.fillStyle = '#fff'; x.font = `22px ${FONT}`;
@@ -782,7 +972,7 @@ function drawHUD() {
     }
   }
   // 배너
-  if (bannerS) {
+  if (bannerS && !KB.open) {
     const a = clamp(bannerS.t / 0.4, 0, 1) * clamp((bannerS.d - bannerS.t) / 0.15 + 0.3, 0, 1);
     x.globalAlpha = a;
     x.textAlign = 'center'; x.font = `60px ${FONT}`;
@@ -798,17 +988,17 @@ function drawHUD() {
   // 내 차례 / 남의 차례
   if (G.state === 'playing' && G.phase === 'writing') {
     if (G.writer === player) {
-      panel(212, 452, 600, 108, 0.75);
-      x.fillStyle = '#ffc83d'; x.font = `32px ${FONT}`;
-      x.fillText(`🎤 지금 단어를 외치세요! ${Math.ceil(G.phaseT)}`, 512, 486);
-      x.fillStyle = '#fff'; x.font = `24px ${FONT}`;
-      const line = voice.heard ? `들린 말: "${voice.heard}"` : (voice.ok ? (voice.listening ? '듣고 있어요… 또는 카드를 바라보세요' : '카드를 바라보거나 눌러서 고르세요') : '마이크 없음 · 카드를 바라보거나 눌러서 고르세요');
-      x.fillText(line, 512, 530, 570);
+      panel(232, 88, 560, 74, 0.8);
+      x.fillStyle = '#ffc83d'; x.font = `28px ${FONT}`;
+      x.fillText(`⌨️ 단어를 쓰거나 외치세요! ${Math.ceil(G.phaseT)}`, 512, 110);
+      x.fillStyle = '#fff'; x.font = `19px ${FONT}`;
+      const line = voice.heard ? `들린 말: "${voice.heard}"` : (voice.listening ? '🎤 듣고 있어요 · 아래 키보드로 써도 돼요' : '아래 키보드에서 엄지+검지를 붙여 누르세요');
+      x.fillText(line, 512, 143, 540);
     } else if (G.writer) {
       panel(312, 470, 400, 60, 0.6);
       x.fillStyle = '#fff'; x.font = `26px ${FONT}`; x.fillText(`✍️ ${G.writer.name}이(가) 생각 중…`, 512, 500);
     }
-  } else if (G.state === 'playing' && G.phase === 'gap' && G.turn < opts.turns && G.turn > 0) {
+  } else if (G.state === 'playing' && G.phase === 'gap' && G.turn > 0) {
     const nx = Math.ceil(G.phaseT);
     x.fillStyle = 'rgba(255,255,255,.85)'; x.font = `20px ${FONT}`; x.lineWidth = 5; x.strokeStyle = 'rgba(0,0,0,.6)';
     x.strokeText(`다음 단어까지 ${nx}초`, 512, 545); x.fillText(`다음 단어까지 ${nx}초`, 512, 545);
@@ -826,51 +1016,264 @@ function drawHUD() {
   hudTex.needsUpdate = true; hudDirty = false;
 }
 
-// ---------- 단어 카드(시선으로 선택) ----------
+// ---------- 가상 키보드 (뒷카메라 손 인식 + 시선 + 터치) ----------
 const cardGroup = new THREE.Group(); scene.add(cardGroup);
-let cards = []; let cardYaw = 0; let gazeCard = null, gazeT = 0;
-function cardTexture(e, n, sub, col) {
-  const c = document.createElement('canvas'); c.width = 320; c.height = 210; const x = c.getContext('2d');
-  x.fillStyle = 'rgba(8,22,30,.92)'; rr(x, 6, 6, 308, 198, 26); x.fill();
-  x.lineWidth = 6; x.strokeStyle = col; rr(x, 6, 6, 308, 198, 26); x.stroke();
-  x.textAlign = 'center'; x.textBaseline = 'middle';
-  x.font = `76px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif`; x.fillText(e, 160, 76);
-  x.fillStyle = '#fff'; x.font = `46px ${FONT}`; x.fillText(n, 160, 156, 290);
-  if (sub) { x.fillStyle = col; x.font = `22px ${FONT}`; x.fillText(sub, 160, 190); }
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
-}
-function buildCards() {
-  clearCards();
-  const pool = WORDS.slice().sort(() => Math.random() - 0.5).slice(0, 4);
-  const list = pool.map(w => ({ kind: 'word', w }));
-  if (save.items.undo > 0) list.push({ kind: 'undo', w: META[0] });
-  if (save.items.double > 0 && !G.doubleNext) list.push({ kind: 'double', w: META[1] });
-  const top = list.filter(c => c.kind === 'word'), bottom = list.filter(c => c.kind !== 'word');
-  const place = (arr, y) => arr.forEach((c, i) => {
-    const ang = (i - (arr.length - 1) / 2) * 0.36;
-    const tex = cardTexture(c.w.e, c.w.n, c.kind === 'word' ? '' : `보유 ${save.items[c.kind]}`, c.kind === 'word' ? '#ffc83d' : '#9be7ff');
-    const m = new THREE.Mesh(new THREE.PlaneGeometry(0.62, 0.41), new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthTest: false, depthWrite: false }));
-    m.renderOrder = 900; m.position.set(Math.sin(ang) * 2.2, y, -Math.cos(ang) * 2.2); m.rotation.y = -ang;
-    m.userData.card = c; cardGroup.add(m); cards.push(m);
-  });
-  place(top, 0.05); place(bottom, -0.5);
-  cardYaw = headYaw(); cardGroup.visible = true;
-}
-function clearCards() { for (const m of cards) { cardGroup.remove(m); m.geometry.dispose(); m.material.map.dispose(); m.material.dispose(); } cards = []; gazeCard = null; gazeT = 0; cardGroup.visible = false; drawRet(0); }
-
+let cardYaw = 0;
 const raycaster = new THREE.Raycaster();
-function pickCardAt(ndcX, ndcY) {
-  if (!cards.length) return null;
+
+// 한글 조합
+const CHO = 'ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ';
+const JUNG = 'ㅏㅐㅑㅒㅓㅔㅕㅖㅗㅘㅙㅚㅛㅜㅝㅞㅟㅠㅡㅢㅣ';
+const JONG = ['', 'ㄱ', 'ㄲ', 'ㄳ', 'ㄴ', 'ㄵ', 'ㄶ', 'ㄷ', 'ㄹ', 'ㄺ', 'ㄻ', 'ㄼ', 'ㄽ', 'ㄾ', 'ㄿ', 'ㅀ', 'ㅁ', 'ㅂ', 'ㅄ', 'ㅅ', 'ㅆ', 'ㅇ', 'ㅈ', 'ㅊ', 'ㅋ', 'ㅌ', 'ㅍ', 'ㅎ'];
+const VCOMB = { 'ㅗㅏ': 'ㅘ', 'ㅗㅐ': 'ㅙ', 'ㅗㅣ': 'ㅚ', 'ㅜㅓ': 'ㅝ', 'ㅜㅔ': 'ㅞ', 'ㅜㅣ': 'ㅟ', 'ㅡㅣ': 'ㅢ' };
+const CCOMB = { 'ㄱㅅ': 'ㄳ', 'ㄴㅈ': 'ㄵ', 'ㄴㅎ': 'ㄶ', 'ㄹㄱ': 'ㄺ', 'ㄹㅁ': 'ㄻ', 'ㄹㅂ': 'ㄼ', 'ㄹㅅ': 'ㄽ', 'ㄹㅌ': 'ㄾ', 'ㄹㅍ': 'ㄿ', 'ㄹㅎ': 'ㅀ', 'ㅂㅅ': 'ㅄ' };
+const VSPLIT = Object.fromEntries(Object.entries(VCOMB).map(([k, v]) => [v, k]));
+const CSPLIT = Object.fromEntries(Object.entries(CCOMB).map(([k, v]) => [v, k]));
+const isVowel = j => JUNG.includes(j);
+function hangulCompose(seq) {
+  let out = '', cur = null;
+  const flush = () => {
+    if (!cur) return;
+    const jong = cur.jong ? (cur.jong.length > 1 ? CCOMB[cur.jong.join('')] : cur.jong[0]) : '';
+    if (cur.cho && cur.jung) out += String.fromCharCode(0xAC00 + (CHO.indexOf(cur.cho) * 21 + JUNG.indexOf(cur.jung)) * 28 + JONG.indexOf(jong));
+    else out += (cur.cho || '') + (cur.jung || '') + jong;
+    cur = null;
+  };
+  for (const j of seq) {
+    if (j === ' ') { flush(); out += ' '; continue; }
+    if (!isVowel(j)) {
+      if (!cur) cur = { cho: j };
+      else if (!cur.jung) { flush(); cur = { cho: j }; }
+      else if (!cur.cho) { flush(); cur = { cho: j }; }
+      else if (!cur.jong) { if (JONG.includes(j)) cur.jong = [j]; else { flush(); cur = { cho: j }; } }
+      else if (cur.jong.length === 1 && CCOMB[cur.jong[0] + j]) cur.jong.push(j);
+      else { flush(); cur = { cho: j }; }
+    } else {
+      if (!cur) cur = { jung: j };
+      else if (!cur.jung) cur.jung = j;
+      else if (!cur.jong) { if (VCOMB[cur.jung + j]) cur.jung = VCOMB[cur.jung + j]; else { flush(); cur = { jung: j }; } }
+      else { const mv = cur.jong.pop(); if (!cur.jong.length) cur.jong = null; flush(); cur = { cho: mv, jung: j }; }
+    }
+  }
+  flush(); return out;
+}
+function jamoSplit(str) {
+  let o = '';
+  for (const ch of str) {
+    const c = ch.charCodeAt(0);
+    if (c >= 0xAC00 && c <= 0xD7A3) {
+      const s = c - 0xAC00, cho = CHO[Math.floor(s / 588)], jung = JUNG[Math.floor((s % 588) / 28)], jong = JONG[s % 28];
+      o += cho + (VSPLIT[jung] || jung) + (CSPLIT[jong] || jong);
+    } else o += VSPLIT[ch] || CSPLIT[ch] || ch;
+  }
+  return o.replace(/\s/g, '');
+}
+
+const KW = 1024, KH = 660;
+const kbC = document.createElement('canvas'); kbC.width = KW; kbC.height = KH; const kx = kbC.getContext('2d');
+const kbTex = new THREE.CanvasTexture(kbC); kbTex.colorSpace = THREE.SRGBColorSpace;
+const KB_W = 1.5;
+const kbMesh = new THREE.Mesh(new THREE.PlaneGeometry(KB_W, KB_W * KH / KW), new THREE.MeshBasicMaterial({ map: kbTex, transparent: true, depthTest: false, depthWrite: false }));
+kbMesh.renderOrder = 900; kbMesh.position.set(0, -0.5, -1.45); kbMesh.rotation.x = -0.35; cardGroup.add(kbMesh); cardGroup.visible = false;
+const KB = { open: false, jamo: [], shift: false, keys: [], base: [], hover: null, hand: null, handSeen: 0, pinch: false, gazeKey: null, gazeT: 0, flash: null, flashT: 0, dirty: true };
+const SHIFT = { 'ㅂ': 'ㅃ', 'ㅈ': 'ㅉ', 'ㄷ': 'ㄸ', 'ㄱ': 'ㄲ', 'ㅅ': 'ㅆ', 'ㅐ': 'ㅒ', 'ㅔ': 'ㅖ' };
+function kbLayout() {
+  const keys = []; const gap = 8, x0 = 16, wAll = KW - 32;
+  const rowY = [214, 318, 422, 526], h = 96;
+  const r1 = 'ㅂㅈㄷㄱㅅㅛㅕㅑㅐㅔ', r2 = 'ㅁㄴㅇㄹㅎㅗㅓㅏㅣ', r3 = 'ㅋㅌㅊㅍㅠㅜㅡ';
+  const kw = (wAll - 9 * gap) / 10;
+  [...r1].forEach((j, i) => keys.push({ x: x0 + i * (kw + gap), y: rowY[0], w: kw, h, j }));
+  [...r2].forEach((j, i) => keys.push({ x: x0 + kw / 2 + i * (kw + gap), y: rowY[1], w: kw, h, j }));
+  const sw = kw * 1.5 + gap / 2;
+  keys.push({ x: x0, y: rowY[2], w: sw, h, act: 'shift', label: '⇧ 쌍' });
+  [...r3].forEach((j, i) => keys.push({ x: x0 + sw + gap + i * (kw + gap), y: rowY[2], w: kw, h, j }));
+  keys.push({ x: KW - 16 - sw, y: rowY[2], w: sw, h, act: 'bs', label: '⌫' });
+  keys.push({ x: x0, y: rowY[3], w: 230, h, act: 'clear', label: '전부 지우기' });
+  keys.push({ x: x0 + 238, y: rowY[3], w: wAll - 238, h, act: 'ok', label: '확인 ✔' });
+  return keys;
+}
+const KEYS = kbLayout();
+function kbText() { return hangulCompose(KB.jamo); }
+function kbSuggestions() {
+  const t = kbText(); const list = [];
+  if (!t) KB.base.forEach(w => list.push({ w }));
+  else {
+    const q = jamoSplit(t);
+    for (const w of WORDS) { if (list.length >= 4) break; if (w.a.some(a => /[가-힣]/.test(a) && jamoSplit(a).startsWith(q))) list.push({ w }); }
+  }
+  if (save.items.undo > 0) list.push({ meta: 'undo', w: META[0] });
+  if (save.items.double > 0 && !G.doubleNext) list.push({ meta: 'double', w: META[1] });
+  return list.slice(0, 6);
+}
+function kbChips() {
+  const s = kbSuggestions(); const n = Math.max(1, s.length), gap = 8, w = (KW - 32 - (n - 1) * gap) / n;
+  return s.map((c, i) => ({ x: 16 + i * (w + gap), y: 112, w, h: 88, chip: c }));
+}
+function drawKB() {
+  const x = kx; x.clearRect(0, 0, KW, KH);
+  x.fillStyle = 'rgba(6,18,26,.9)'; rr(x, 0, 0, KW, KH, 28); x.fill();
+  x.textAlign = 'left'; x.textBaseline = 'middle';
+  // 입력칸
+  x.fillStyle = 'rgba(255,255,255,.1)'; rr(x, 16, 16, KW - 32, 84, 16); x.fill();
+  const t = kbText();
+  x.font = `52px ${FONT}`; x.fillStyle = t ? '#fff' : 'rgba(255,255,255,.45)';
+  x.fillText(t || (KB.handSeen > performance.now() - 800 ? '엄지+검지를 붙여서 누르기' : '손을 카메라 앞에 들어 주세요'), 36, 60, 640);
+  if (t && Math.floor(performance.now() / 450) % 2) { const w = Math.min(640, x.measureText(t).width); x.fillStyle = '#ffc83d'; x.fillRect(40 + w, 30, 5, 58); }
+  x.textAlign = 'right'; x.font = `24px ${FONT}`;
+  const handOk = KB.handSeen > performance.now() - 800;
+  x.fillStyle = handOk ? '#5ce07a' : camS.on ? '#ffc83d' : '#9be7ff';
+  x.fillText(handOk ? '✋ 손 인식 중' : camS.model ? '✋ 손이 안 보여요' : camS.on ? '✋ 손 인식 준비 중' : '👀 바라보면 눌려요', KW - 36, 60);
+  // 추천 단어
+  const chips = kbChips(); KB.chips = chips;
+  for (const c of [...chips, ...KEYS]) {
+    const hov = KB.hover === c, fl = KB.flash === c && KB.flashT > 0;
+    const isChip = !!c.chip, special = c.act === 'ok' ? '#ffc83d' : c.act ? '#4a6272' : null;
+    x.fillStyle = fl ? '#ffffff' : isChip ? (c.chip.meta ? 'rgba(155,231,255,.2)' : 'rgba(255,200,61,.18)') : special && c.act === 'ok' ? 'rgba(255,200,61,.85)' : c.act === 'shift' && KB.shift ? 'rgba(155,231,255,.55)' : special ? 'rgba(74,98,114,.9)' : 'rgba(255,255,255,.14)';
+    rr(x, c.x, c.y, c.w, c.h, 14); x.fill();
+    if (hov) { x.lineWidth = 6; x.strokeStyle = '#ffc83d'; rr(x, c.x, c.y, c.w, c.h, 14); x.stroke(); }
+    x.textAlign = 'center'; x.fillStyle = fl ? '#000' : c.act === 'ok' ? '#2a1d00' : '#fff';
+    if (isChip) { x.font = `34px ${FONT}`; x.fillText(`${c.chip.w.e} ${c.chip.w.n}`, c.x + c.w / 2, c.y + c.h / 2 + 2, c.w - 16); }
+    else if (c.j) { x.font = `46px ${FONT}`; x.fillText(KB.shift && SHIFT[c.j] ? SHIFT[c.j] : c.j, c.x + c.w / 2, c.y + c.h / 2 + 2); }
+    else { x.font = `34px ${FONT}`; x.fillText(c.label, c.x + c.w / 2, c.y + c.h / 2 + 2); }
+  }
+  // 손 커서
+  if (KB.hand && handOk) {
+    const hx2 = KB.hand.x * KW, hy2 = KB.hand.y * KH;
+    x.lineWidth = 6; x.strokeStyle = '#000'; x.beginPath(); x.arc(hx2, hy2, 20, 0, TAU); x.stroke();
+    x.fillStyle = KB.pinch ? '#ffc83d' : 'rgba(255,255,255,.35)'; x.beginPath(); x.arc(hx2, hy2, 18, 0, TAU); x.fill();
+    x.lineWidth = 4; x.strokeStyle = '#fff'; x.beginPath(); x.arc(hx2, hy2, 18, 0, TAU); x.stroke();
+  }
+  kbTex.needsUpdate = true; KB.dirty = false;
+}
+function keyAt(u, v) {
+  const px = u * KW, py = v * KH;
+  for (const c of [...(KB.chips || []), ...KEYS]) if (px >= c.x && px <= c.x + c.w && py >= c.y && py <= c.y + c.h) return c;
+  return null;
+}
+function pressKey(c) {
+  if (!c || !KB.open) return;
+  KB.flash = c; KB.flashT = 0.18; KB.dirty = true; sfx.pick();
+  try { navigator.vibrate && navigator.vibrate(15); } catch (e) { }
+  if (c.chip) { if (c.chip.meta) submitMeta(c.chip.meta); else submitWord(c.chip.w, c.chip.w.n); return; }
+  if (c.j) { KB.jamo.push(KB.shift && SHIFT[c.j] ? SHIFT[c.j] : c.j); KB.shift = false; if (KB.jamo.length > 24) KB.jamo.length = 24; }
+  else if (c.act === 'shift') KB.shift = !KB.shift;
+  else if (c.act === 'bs') KB.jamo.pop();
+  else if (c.act === 'clear') KB.jamo = [];
+  else if (c.act === 'ok') { const t = kbText().trim(); if (t) onSpoken([t]); else msg('먼저 글자를 쓰거나 위의 추천 단어를 고르세요'); }
+}
+function openKeyboard() {
+  KB.open = true; KB.jamo = []; KB.shift = false; KB.hover = null; KB.gazeKey = null; KB.gazeT = 0; KB.pinch = false;
+  KB.base = WORDS.slice().sort(() => Math.random() - 0.5).slice(0, 4);
+  cardYaw = headYaw(); cardGroup.visible = true; KB.dirty = true;
+}
+function closeKeyboard() { KB.open = false; cardGroup.visible = false; KB.hover = null; drawRet(0); }
+function rayKey(ndcX, ndcY) {
   raycaster.setFromCamera({ x: ndcX, y: ndcY }, cam);
-  const hit = raycaster.intersectObjects(cards, false)[0];
-  return hit ? hit.object : null;
+  const hit = raycaster.intersectObject(kbMesh, false)[0];
+  return hit && hit.uv ? keyAt(hit.uv.x, 1 - hit.uv.y) : null;
 }
-function chooseCard(m) {
-  const c = m.userData.card; sfx.pick();
-  if (c.kind === 'word') submitWord(c.w, c.w.n);
-  else if (c.kind === 'undo') submitMeta('undo');
-  else if (c.kind === 'double') submitMeta('double');
+function kbTapAt(ndcX, ndcY) { if (!KB.open) return false; const k = rayKey(ndcX, ndcY); if (k) { pressKey(k); return true; } return false; }
+function updateKeyboard(dt) {
+  if (!KB.open) return;
+  cardGroup.position.copy(cam.position); cardGroup.rotation.set(0, cardYaw, 0);
+  scene.updateMatrixWorld();
+  KB.flashT -= dt;
+  trackHand();
+  const handOk = KB.handSeen > performance.now() - 800;
+  let hov = null;
+  if (handOk && KB.hand) hov = keyAt(KB.hand.x, KB.hand.y);
+  else {
+    // 손이 없으면 시선으로 1.1초 바라보기
+    hov = rayKey(0, 0);
+    if (hov && hov === KB.gazeKey) { KB.gazeT += dt; drawRet(clamp(KB.gazeT / 1.1, 0, 1)); if (KB.gazeT >= 1.1) { KB.gazeT = 0; KB.gazeKey = null; pressKey(hov); } }
+    else { KB.gazeKey = hov; KB.gazeT = 0; drawRet(0); }
+  }
+  if (hov !== KB.hover) { KB.hover = hov; KB.dirty = true; }
+  KB.redrawT = (KB.redrawT || 0) - dt;
+  if (KB.dirty || KB.redrawT <= 0) { KB.redrawT = 0.06; if (KB.open) drawKB(); }
 }
+
+// ---------- 뒷카메라 손 인식 (MediaPipe) ----------
+const MP = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14';
+const HAND_URL = 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task';
+const camS = { on: false, loading: false, model: null, video: null, err: '', lastVT: -1, lastRun: 0 };
+async function startCamera(statusEl) {
+  if (camS.on || camS.loading) return camS.on;
+  camS.loading = true; const say2 = t => { if (statusEl) statusEl.textContent = t; };
+  try {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw new Error('이 브라우저에서는 카메라를 쓸 수 없어요');
+    say2('카메라 권한을 허용해 주세요…');
+    const size = { width: { ideal: 640 }, height: { ideal: 480 } };
+    let stream;
+    try { stream = await navigator.mediaDevices.getUserMedia({ video: { ...size, facingMode: { exact: 'environment' } }, audio: false }); }
+    catch (e) {
+      if (e.name === 'NotAllowedError') throw e;
+      stream = await navigator.mediaDevices.getUserMedia({ video: { ...size, facingMode: 'environment' }, audio: false });
+    }
+    const v = document.createElement('video'); v.playsInline = true; v.muted = true; v.setAttribute('playsinline', '');
+    v.srcObject = stream; await v.play(); camS.video = v; camS.on = true;
+    loadHandModel(say2);
+  } catch (e) {
+    camS.err = e.name === 'NotAllowedError' ? '카메라 권한이 막혀 있어요 (주소창 자물쇠에서 허용)' : (e.message || '카메라를 켜지 못했어요');
+    say2(`⚠️ ${camS.err} — 시선으로 바라보면 키를 누를 수 있어요`);
+  } finally { camS.loading = false; }
+  return camS.on;
+}
+async function loadHandModel(say2) {
+  try {
+    say2('손 인식 모델 불러오는 중… (처음엔 10~20초)');
+    const Vn = await import(MP + '/vision_bundle.mjs');
+    const files = await Vn.FilesetResolver.forVisionTasks(MP + '/wasm');
+    for (const delegate of ['GPU', 'CPU']) {
+      try { camS.model = await Vn.HandLandmarker.createFromOptions(files, { baseOptions: { modelAssetPath: HAND_URL, delegate }, runningMode: 'VIDEO', numHands: 2, minHandDetectionConfidence: 0.5, minTrackingConfidence: 0.5 }); break; }
+      catch (err) { if (delegate === 'CPU') throw err; }
+    }
+    say2('✅ 뒷카메라 손 인식 준비 완료!');
+  } catch (e) { camS.err = '손 인식 모델을 불러오지 못했어요'; say2(`⚠️ ${camS.err} — 시선으로 바라보면 키를 누를 수 있어요`); }
+}
+const dist2 = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+function trackHand() {
+  const v = camS.video; if (!camS.model || !v || v.readyState < 2) return;
+  const now = performance.now(); if (now - camS.lastRun < 45 || v.currentTime === camS.lastVT) return;
+  camS.lastRun = now; camS.lastVT = v.currentTime;
+  let res; try { res = camS.model.detectForVideo(v, now); } catch (e) { return; }
+  const hands = (res && res.landmarks) || []; if (!hands.length) return;
+  // 이전 커서와 가장 가까운 손 사용(두 손이 보여도 흔들리지 않게)
+  let best = hands[0];
+  if (KB.hand && hands.length > 1) { let bd = 9; for (const lm of hands) { const p = { x: (lm[4].x + lm[8].x) / 2, y: (lm[4].y + lm[8].y) / 2 }; const d = Math.hypot(p.x - KB.rawX, p.y - KB.rawY); if (d < bd) { bd = d; best = lm; } } }
+  const lm = best;
+  const px = (lm[4].x + lm[8].x) / 2, py = (lm[4].y + lm[8].y) / 2; KB.rawX = px; KB.rawY = py;
+  // 화면 가운데 76%·위아래 60% 범위를 키보드 전체에 대응 (뒷카메라라 좌우 반전 없음)
+  const u = clamp((px - 0.12) / 0.76, 0, 1), vv = clamp((py - 0.28) / 0.6, 0, 1);
+  if (!KB.hand) KB.hand = { x: u, y: vv };
+  const k = KB.pinch ? 0.25 : 0.55; KB.hand.x += (u - KB.hand.x) * k; KB.hand.y += (vv - KB.hand.y) * k;
+  KB.handSeen = now; KB.dirty = true;
+  const palm = dist2(lm[0], lm[9]) || 0.1, ratio = dist2(lm[4], lm[8]) / palm;
+  if (!KB.pinch && ratio < 0.3) { KB.pinch = true; pressKey(keyAt(KB.hand.x, KB.hand.y)); }
+  else if (KB.pinch && ratio > 0.45) KB.pinch = false;
+}
+
+// ---------- 움직임 감지 (제자리걸음 = 걷기, 폴짝 = 점프) ----------
+const STEP_THR = { low: 3.0, mid: 2.0, high: 1.3 };
+const stepS = { g: 9.8, above: false, lastStep: 0, walkT: 0, cadence: 1.6, lowT: 0, lastJump: 0, lastEv: 0, told: false };
+function stepsActive() { return opts.steps && opts.mode === 'vr' && inGame(); }
+addEventListener('devicemotion', e => {
+  const a = e.accelerationIncludingGravity; if (!a || a.x == null) return;
+  const now = performance.now(); const dtm = Math.min(100, now - (stepS.lastEv || now)); stepS.lastEv = now;
+  const m = Math.hypot(a.x, a.y, a.z);
+  stepS.g += (m - stepS.g) * 0.04;
+  if (!stepsActive()) return;
+  const d = m - stepS.g, thr = STEP_THR[opts.stepSens] || 2;
+  if (!stepS.above && d > thr && now - stepS.lastStep > 260) {
+    stepS.above = true; const gapMs = now - stepS.lastStep; stepS.lastStep = now;
+    stepS.cadence = gapMs < 1400 ? 1000 / gapMs : 1.6; stepS.walkT = 0.75;
+    if (!stepS.told) { stepS.told = true; msg('👣 걸음 인식! 제자리걸음으로 앞으로 가요'); }
+  }
+  if (stepS.above && d < thr * 0.3) stepS.above = false;
+  // 몸이 붕 뜨면(자유낙하) 점프
+  if (m < 3.5) { stepS.lowT += dtm; if (stepS.lowT > 60 && now - stepS.lastJump > 700) { stepS.lastJump = now; input.wantJump = true; } }
+  else stepS.lowT = 0;
+});
 
 // ---------- 음성 인식 ----------
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -895,15 +1298,16 @@ function stopListen() { voice.want = false; try { voice.rec && voice.rec.abort()
 function onSpoken(alts) {
   if (!(G.state === 'playing' && G.phase === 'writing' && G.writer === player)) return;
   for (const a of alts) { const m = matchIn(a, META); if (m) { submitMeta(m.k); return; } }
-  for (const a of alts) { const w = matchIn(a, WORDS); if (w) { submitWord(w, a); return; } }
-  const text = (alts[0] || '').trim().split(/\s+/)[0].slice(0, 8);
+  // 사전 단어와 정확히 같으면 바로, 아니면 AI 분석기로 (예: '핵폭탄'은 폭탄이 아니라 초대형 폭발)
+  for (const a of alts) { const w = WORDS.find(q => q.a.some(x => norm(x) === norm(a))); if (w) { submitWord(w, a); return; } }
+  const text = (alts[0] || '').trim().replace(/\s+/g, ' ').slice(0, 12);
   if (text) submitWord(null, text);
 }
 function submitMeta(k) {
   if (!(G.phase === 'writing' && G.writer === player)) return;
   if ((save.items[k] || 0) <= 0) { msg(`${k === 'undo' ? '되돌리기' : '두 배'} 아이템이 없어요 (메뉴에서 구매)`); return; }
   save.items[k]--; persist();
-  if (k === 'double') { G.doubleNext = true; banner('✖️2 두 배 준비!', '이제 단어를 말하세요', '#9be7ff', 2); buildCards(); voice.heard = ''; return; }
+  if (k === 'double') { G.doubleNext = true; banner('✖️2 두 배 준비!', '이제 단어를 쓰거나 말하세요', '#9be7ff', 2); KB.dirty = true; voice.heard = ''; return; }
   undoLast(); finishTurn();
 }
 function submitWord(w, text) {
@@ -912,12 +1316,13 @@ function submitWord(w, text) {
 }
 
 // ---------- 게임 진행 ----------
-const G = { state: 'menu', round: 0, turn: 0, phase: 'idle', phaseT: 0, writer: null, result: null, paused: false, doubleNext: false, roundT: 0, myTurns: 0 };
+const FRENZY = 10;
+const G = { sinceMine: 1, state: 'menu', round: 0, turn: 0, phase: 'idle', phaseT: 0, writer: null, result: null, paused: false, doubleNext: false, roundT: 0, myTurns: 0 };
 function clearAll() {
   for (const e of [...events]) endEvent(e);
   for (const e of ents) removeEnt(e); ents = [];
   for (const f of fxList) f.dispose(); fxList.length = 0;
-  clearCards(); resetEnv();
+  closeKeyboard(); resetEnv();
 }
 function setupChars() {
   for (const c of chars) if (c.mesh) { scene.remove(c.mesh); }
@@ -930,7 +1335,7 @@ function spawnAll() {
   chars.forEach((c, i) => {
     let p; let tries = 0;
     do { const a = i / n * TAU + rand(-0.3, 0.3), r = rand(6, 17); p = V(Math.cos(a) * r, 0, Math.sin(a) * r); tries++; } while (groundY(p.x, p.z, 100, 0.8) > 0.01 && tries < 40);
-    c.pos.copy(p); c.vel.set(0, 0, 0); c.hp = 100; c.alive = true; c.invul = 0; c.deadT = 0; c.onGround = true; c.dmgCause = '';
+    c.pos.copy(p); c.vel.set(0, 0, 0); c.rank = 0; c.surviveT = 0; c.hp = 100; c.alive = true; c.invul = 0; c.deadT = 0; c.onGround = true; c.dmgCause = '';
     c.yaw = Math.atan2(p.x, p.z);
     if (c.mesh) { c.mesh.visible = true; c.mesh.rotation.set(0, c.yaw, 0); c.mesh.traverse(o => { if (o.material && o.material.opacity !== undefined && !o.isSprite) { o.material.transparent = false; o.material.opacity = 1; } }); }
   });
@@ -938,26 +1343,26 @@ function spawnAll() {
 function startRound() {
   clearAll(); G.round++; G.turn = 0; G.roundT = 0; G.myTurns = 0; G.doubleNext = false;
   spawnAll(); waterY = SEA_BASE;
-  G.state = 'playing'; G.phase = 'gap'; G.phaseT = 4; G.writer = null; G.result = null;
+  G.state = 'playing'; G.phase = 'gap'; G.phaseT = 4; G.writer = null; G.result = null; G.sinceMine = 1;
   recenter(player.yaw);
   banner(`${G.round}라운드`, '단어 차례가 돌아가요. 끝까지 살아남으세요!', '#ffc83d', 3.2);
 }
 function nextTurn() {
   G.turn++;
   const alive = aliveChars();
-  const turnsLeft = opts.turns - G.turn + 1;
-  let w;
-  if (player.alive && (G.myTurns < 2 && turnsLeft <= 2 - G.myTurns)) w = player;
-  else w = pick(alive);
-  if (player.alive && G.myTurns === 0 && G.turn === 1 && Math.random() < 0.35) w = player;
+  let w = pick(alive);
+  // 내 차례가 너무 오래 안 오지 않게: 살아있는 인원만큼 지나면 내 차례
+  if (player.alive && G.sinceMine >= Math.min(4, alive.length)) w = player;
+  G.sinceMine = w === player ? 0 : G.sinceMine + 1;
+  if (G.turn === FRENZY) banner('🔥 폭주 시작!', '이제부터 모든 단어가 두 배로 세져요', '#ff5a4e', 2.5);
   G.writer = w; G.phase = 'announce'; G.phaseT = 1.6;
-  if (w === player) { G.myTurns++; banner('내 차례!', '단어를 외치거나 카드를 바라보세요', '#ffc83d', 1.8); sfx.myTurn(); try { navigator.vibrate && navigator.vibrate([60, 60, 60]); } catch (e) { } }
+  if (w === player) { G.myTurns++; banner('내 차례!', '허공 키보드에 쓰거나 단어를 외치세요', '#ffc83d', 1.8); sfx.myTurn(); try { navigator.vibrate && navigator.vibrate([60, 60, 60]); } catch (e) { } }
   else { banner(`${w.name}의 차례`, '', '#ffffff', 1.6); sfx.turn(); }
 }
 function beginWriting() {
   G.phase = 'writing';
   if (G.writer === player) {
-    G.phaseT = 12; voice.heard = ''; buildCards(); if (window.speechSynthesis) speechSynthesis.cancel();
+    G.phaseT = 25; voice.heard = ''; openKeyboard(); if (window.speechSynthesis) speechSynthesis.cancel();
     if (voice.ok) startListen();
     if (opts.mode === 'screen') { $('typebox').classList.remove('hidden'); }
   } else G.phaseT = rand(1.4, 3.2);
@@ -969,29 +1374,30 @@ function botPick() {
   return WORDS[0];
 }
 function finishTurn() {
-  stopListen(); clearCards(); $('typebox').classList.add('hidden'); $('typeIn').blur();
-  G.phase = 'gap'; G.phaseT = player.alive ? 9 : 4.5; hudDirty = true;
+  stopListen(); closeKeyboard(); $('typebox').classList.add('hidden'); $('typeIn').blur();
+  G.phase = 'gap'; G.phaseT = player.alive ? Math.max(4.5, 9 - G.turn * 0.3) : 3; hudDirty = true;
 }
 function writingTimeout() {
   if (G.writer === player) { const w = pick(WORDS); msg('시간 초과! 무작위 단어'); applyWord(player, w, w.n, G.doubleNext ? 2 : 1); G.doubleNext = false; }
   else if (G.writer.alive || true) {
-    if (Math.random() < 0.06) { const odd = pick(['고양이', '피자', '선생님', '감자', '유니콘', '로봇', '펭귄', '햄버거']); applyWord(G.writer, null, odd); }
-    else applyWord(G.writer, botPick(), null);
+    if (Math.random() < 0.3) { const odd = pick(['고양이 떼', '피자비', '선생님', '거대한 감자', '유니콘', '로봇', '펭귄', '햄버거', '코끼리', '버스', '미사일', '냉장고', '방귀', '불', '모기', '경찰차', '닌자', '거대한 닭', '수박폭탄', '핵폭탄', '무지개', '외계인', '기차', '피아노']); applyWord(G.writer, null, odd, G.turn >= FRENZY ? 2 : 1); }
+    else applyWord(G.writer, botPick(), null, G.turn >= FRENZY ? 2 : 1);
   }
   finishTurn();
 }
 function endRound() {
-  stopListen(); clearCards(); $('typebox').classList.add('hidden');
+  stopListen(); closeKeyboard(); $('typebox').classList.add('hidden');
   const survivors = aliveChars();
   const win = player.alive;
-  const solo = win && survivors.length === 1;
-  let coins = Math.min(60, Math.floor(G.roundT * (win ? 1 : 0.5)));
-  if (win) coins += 50; if (solo) coins += 40;
+  const solo = win;
+  const rank = win ? 1 : (player.rank || chars.length);
+  let coins = Math.min(80, Math.floor((player.surviveT || G.roundT) * 0.8)) + Math.max(0, (chars.length - rank) * 10);
+  if (win) coins += 100;
   save.cash += coins; if (win) save.wins++; persist(); refreshMenu();
   if (coins > 0) sfx.coin();
   G.result = {
-    win, title: solo ? '🏆 최후의 1인!' : win ? '🎉 살아남았다!' : '💀 탈락…',
-    lines: [win ? `생존자 ${survivors.length}명 중 한 명` : `${player.dmgCause || '재앙'} 때문에 탈락`, `+${coins} 코인 (총 ${save.cash})`, survivors.length ? `생존: ${survivors.map(c => c.name).join(', ')}` : '아무도 살아남지 못했어요'],
+    win, title: win ? '🏆 최후의 생존자!' : survivors[0] ? `👑 ${survivors[0].name} 우승` : '💀 전멸…',
+    lines: [win ? `${chars.length}명 중 끝까지 살아남았어요` : `${rank}등 · ${player.dmgCause || '재앙'} 때문에 탈락`, `+${coins} 코인 (총 ${save.cash})`, `단어 ${G.turn}개를 버텼어요`],
   };
   G.state = 'result'; G.phase = 'result'; G.phaseT = 8; hudDirty = true;
   say(G.result.title.replace(/[^\p{L}\p{N}\s!…]/gu, ''));
@@ -1045,20 +1451,31 @@ function botThink(b, dt) {
 
 // ---------- 입력 ----------
 const input = { keys: new Set(), joy: V(), holdWalk: false, lookYaw: 0, lookPitch: 0, wantJump: false, gp: V(), gpTurn: 0 };
-let devQ = new THREE.Quaternion(), hasGyro = false, gyroSeen = 0, yawOffset = 0;
+let devQ = new THREE.Quaternion(), rawQ = new THREE.Quaternion(), lastOrient = null, hasGyro = false, gyroSeen = 0, yawOffset = 0;
 const zee = V(0, 0, 1), q0 = new THREE.Quaternion(), q1 = new THREE.Quaternion(-Math.sqrt(0.5), 0, 0, Math.sqrt(0.5)), eul = new THREE.Euler();
 window.addEventListener('deviceorientation', e => {
   if (e.alpha == null && e.beta == null) return;
   const D = THREE.MathUtils.DEG2RAD; const orient = ((screen.orientation && screen.orientation.angle) ?? window.orientation ?? 0) * D;
   eul.set((e.beta || 0) * D, (e.alpha || 0) * D, -(e.gamma || 0) * D, 'YXZ');
-  devQ.setFromEuler(eul); devQ.multiply(q1); devQ.multiply(q0.setFromAxisAngle(zee, -orient));
+  rawQ.setFromEuler(eul); rawQ.multiply(q1); rawQ.multiply(q0.setFromAxisAngle(zee, -orient));
+  // 화면 방향이 바뀐 순간(가로↔세로, 가로 뒤집기) 시야가 홱 돌지 않게 바라보던 방향을 유지
+  if (lastOrient !== null && orient !== lastOrient && hasGyro) { const keep = headYaw(); devQ.copy(rawQ); yawOffset = keep - devYaw(); }
+  else if (!hasGyro || devQ.angleTo(rawQ) > 0.5) devQ.copy(rawQ);
+  else devQ.slerp(rawQ, 0.6);   // 손떨림 줄이기
+  lastOrient = orient;
   hasGyro = true; gyroSeen = performance.now();
 });
 const qYaw = new THREE.Quaternion(), Y = V(0, 1, 0);
 function useGyro() { return opts.mode === 'vr' && hasGyro && performance.now() - gyroSeen < 1500; }
-function devYaw() { const f = V(0, 0, -1).applyQuaternion(devQ); return Math.atan2(-f.x, -f.z); }
+function devYaw() { return yawOfQ(devQ); }
 function recenter(target) { if (useGyro()) yawOffset = target - devYaw(); else { input.lookYaw = target; input.lookPitch = 0; } }
-function headYaw() { const f = V(0, 0, -1).applyQuaternion(cam.quaternion); return Math.atan2(-f.x, -f.z); }
+function yawOfQ(q) {
+  // 위·아래를 거의 수직으로 볼 때도 방향이 튀지 않게: 앞 벡터가 수직이면 위쪽 벡터로 방향을 잡음
+  const f = V(0, 0, -1).applyQuaternion(q);
+  if (Math.hypot(f.x, f.z) < 0.35) { const u = V(0, 1, 0).applyQuaternion(q); if (f.y < 0) f.copy(u); else f.copy(u).negate(); }
+  return Math.atan2(-f.x, -f.z);
+}
+function headYaw() { return yawOfQ(cam.quaternion); }
 function updateHead() {
   if (useGyro()) { yawOffset += input.gpTurn; qYaw.setFromAxisAngle(Y, yawOffset); cam.quaternion.copy(qYaw).multiply(devQ); }
   else { input.lookYaw += input.gpTurn; cam.quaternion.setFromEuler(new THREE.Euler(input.lookPitch, input.lookYaw, 0, 'YXZ')); }
@@ -1108,7 +1525,7 @@ function endPointer(e) {
   if (p.type === 'vr') input.holdWalk = [...pointers.values()].some(q => q.type === 'vr');
   if (p.type === 'joy') { input.joy.set(0, 0, 0); $('joy').classList.add('hidden'); $('joy').firstElementChild.style.transform = ''; }
   if (p.type === 'look' && Math.hypot(p.x - p.sx, p.y - p.sy) < 10 && performance.now() - p.t < 400) {
-    const m = pickCardAt(e.clientX / innerWidth * 2 - 1, -(e.clientY / innerHeight) * 2 + 1); if (m) chooseCard(m);
+    kbTapAt(e.clientX / innerWidth * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
   }
 }
 canvas.addEventListener('pointerup', endPointer); canvas.addEventListener('pointercancel', endPointer);
@@ -1142,6 +1559,7 @@ function playerControl(dt) {
   if (k.has('KeyD') || k.has('ArrowRight')) mx += 1; if (k.has('KeyA') || k.has('ArrowLeft')) mx -= 1;
   mx += input.joy.x + input.gp.x; mz += -input.joy.z - input.gp.z;
   if (input.holdWalk && opts.mode === 'vr') mz += 1;
+  if (stepS.walkT > 0) { stepS.walkT -= dt; mz += clamp(stepS.cadence / 2, 0.6, 1); }
   const mv = V().addScaledVector(fwd, mz).addScaledVector(right, mx); if (mv.length() > 1) mv.normalize();
   if (player.alive) {
     player.move.copy(mv);
@@ -1214,25 +1632,17 @@ function step(dt) {
   // 카메라
   const shake = env.shake * (opts.mode === 'vr' ? 0.25 : 1);
   cam.position.set(player.pos.x + rand(-1, 1) * shake * 0.08, player.pos.y + EYE + rand(-1, 1) * shake * 0.08, player.pos.z);
-  // 카드는 내 앞에 고정(머리 위치를 따라감)
-  if (cards.length) {
-    cardGroup.position.copy(cam.position); cardGroup.rotation.set(0, cardYaw, 0);
-    scene.updateMatrixWorld();
-    const m = pickCardAt(0, 0);
-    for (const c of cards) c.scale.setScalar(c === m ? 1.12 : 1);
-    if (m && m === gazeCard) { gazeT += dt; drawRet(clamp(gazeT / 1.5, 0, 1)); if (gazeT >= 1.5) { const mm = m; gazeCard = null; gazeT = 0; chooseCard(mm); } }
-    else { gazeCard = m; gazeT = 0; drawRet(0); }
-  }
-  ret.visible = opts.mode === 'vr' || cards.length > 0 || document.pointerLockElement;
+  updateKeyboard(dt);
+  ret.visible = opts.mode === 'vr' || KB.open || !!document.pointerLockElement;
   // 단계 진행
   if (G.state === 'playing') {
     G.phaseT -= dt;
-    if (G.phase === 'gap' && G.phaseT <= 0) { if (G.turn >= opts.turns) endRound(); else nextTurn(); }
+    if (G.phase === 'gap' && G.phaseT <= 0) nextTurn();
     else if (G.phase === 'announce' && G.phaseT <= 0) beginWriting();
     else if (G.phase === 'writing') { if (G.writer !== player && !G.writer.alive && G.phaseT > 0.5) G.phaseT = 0.5; if (G.phaseT <= 0) writingTimeout(); }
     if (G.state === 'playing') {
       const alive = aliveChars().length;
-      if (alive === 0 || (alive === 1 && chars.length > 1 && G.turn > 0)) { G.phaseT = 0; endRound(); }
+      if (alive === 0 || (alive === 1 && chars.length > 1)) { G.phaseT = 0; endRound(); }
     }
     if (Math.floor(G.phaseT * 4) !== Math.floor((G.phaseT + dt) * 4)) hudDirty = true;
   } else if (G.state === 'result') {
@@ -1262,8 +1672,12 @@ function resize() {
   $('rotate').classList.toggle('hidden', !(vr && size.h > size.w));
   $('vrline').classList.toggle('hidden', !vr);
 }
-addEventListener('resize', resize);
-if (screen.orientation) screen.orientation.addEventListener('change', () => setTimeout(resize, 120));
+// 화면을 돌리면 브라우저마다 크기가 늦게 바뀌어 화면이 찌그러지던 문제 → 여러 번 다시 맞춤
+function resizeSoon() { resize(); for (const t of [100, 300, 700]) setTimeout(resize, t); }
+addEventListener('resize', resizeSoon);
+addEventListener('orientationchange', resizeSoon);
+if (screen.orientation) screen.orientation.addEventListener('change', resizeSoon);
+if (window.visualViewport) visualViewport.addEventListener('resize', resizeSoon);
 function isVR() { return opts.mode === 'vr' && G.state !== 'menu' && !G.paused; }
 function render() {
   const vr = isVR();
@@ -1303,12 +1717,16 @@ $('bMic').onclick = () => {
 };
 function readOpts() {
   opts.mode = document.querySelector('input[name=mode]:checked').value;
-  opts.bots = +$('bots').value; opts.turns = +$('turns').value; opts.tts = $('tts').checked;
+  opts.bots = +$('bots').value; opts.tts = $('tts').checked;
+  opts.cam = $('useCam').checked; opts.steps = $('useSteps').checked; opts.stepSens = $('stepSens').value;
 }
 async function enterPlay() {
   const a = au(); if (a && a.state === 'suspended') a.resume();
+  // 카메라 권한 창은 전체 화면 전에 띄움 (모델은 뒤에서 계속 불러옴)
+  if (opts.cam && !camS.on && !camS.loading) await startCamera($('camOut'));
   if (opts.mode === 'vr') {
     try { if (window.DeviceOrientationEvent && typeof DeviceOrientationEvent.requestPermission === 'function') await DeviceOrientationEvent.requestPermission(); } catch (e) { }
+    try { if (window.DeviceMotionEvent && typeof DeviceMotionEvent.requestPermission === 'function') await DeviceMotionEvent.requestPermission(); } catch (e) { }
     try { if (document.documentElement.requestFullscreen && !document.fullscreenElement) await document.documentElement.requestFullscreen({ navigationUI: 'hide' }); } catch (e) { }
     try { await screen.orientation.lock('landscape'); } catch (e) { }
   }
@@ -1346,9 +1764,9 @@ let lastListenAt = 0;
 document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement && opts.mode === 'vr' && G.state !== 'menu' && !G.paused && performance.now() - lastListenAt > 2000) openMenu(); });
 document.addEventListener('visibilitychange', () => { if (document.hidden && G.state !== 'menu' && !G.paused) openMenu(); });
 // 데스크톱 화면 모드: 클릭하면 마우스 잠금
-canvas.addEventListener('click', () => { if (inGame() && opts.mode === 'screen' && matchMedia('(pointer:fine)').matches && !cards.length && canvas.requestPointerLock) canvas.requestPointerLock(); });
+canvas.addEventListener('click', () => { if (inGame() && opts.mode === 'screen' && matchMedia('(pointer:fine)').matches && !KB.open && canvas.requestPointerLock) canvas.requestPointerLock(); });
 addEventListener('mousemove', e => { if (document.pointerLockElement === canvas) { input.lookYaw -= e.movementX * 0.0025; input.lookPitch = clamp(input.lookPitch - e.movementY * 0.0025, -1.3, 1.3); } });
-addEventListener('mousedown', e => { if (document.pointerLockElement === canvas && cards.length) { const m = pickCardAt(0, 0); if (m) chooseCard(m); } });
+addEventListener('mousedown', e => { if (document.pointerLockElement === canvas && KB.open) kbTapAt(0, 0); });
 
 // 시작
 refreshMenu(); resize();
@@ -1356,4 +1774,6 @@ document.fonts && document.fonts.load(`40px "Black Han Sans"`).then(() => { hudD
 requestAnimationFrame(frame);
 
 // 테스트용 훅
-window.__game = { G, get chars() { return chars; }, player, get events() { return events; }, WORDS, applyWord: (k, text) => applyWord(player, WORD_BY[k] || null, text || k), env, get ents() { return ents; }, opts };
+window.__game = { analyzeWord, summonUnknown, hangulCompose, jamoSplit, KB, KEYS, pressKey, stepS, G, get chars() { return chars; }, player, get events() { return events; }, WORDS, applyWord: (k, text) => applyWord(player, WORD_BY[k] || null, text || k), env, get ents() { return ents; }, opts };
+
+$('bCam').onclick = () => { readOpts(); startCamera($('camOut')); };

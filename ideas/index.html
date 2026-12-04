@@ -96,7 +96,7 @@ a{color:var(--sun)}
 
 <div class="panel" id="menu"><div class="card">
   <h1>말하면 <span>생긴다</span> VR</h1>
-  <p class="lead">내 차례가 오면 단어를 외치세요. 운석, 홍수, 좀비… 외친 그대로 섬에 일어납니다. 남이 부른 재앙도, 내가 부른 재앙도 피해서 끝까지 살아남으면 승리!</p>
+  <p class="lead">내 차례가 오면 허공의 키보드에 단어를 쓰거나 외치세요. 운석, 홍수, 좀비… 그대로 섬에 일어납니다. 마지막 한 명이 남을 때까지 계속돼요. 최후의 생존자가 되세요!</p>
   <div class="grid">
     <div>
       <label>플레이 방식</label>
@@ -106,16 +106,23 @@ a{color:var(--sun)}
       </div>
       <label for="bots">함께할 AI 플레이어</label>
       <select id="bots"><option value="3">3명</option><option value="5" selected>5명</option><option value="7">7명</option></select>
-      <label for="turns">한 라운드 단어 수</label>
-      <select id="turns"><option value="6">6개 — 짧게</option><option value="8" selected>8개</option><option value="12">12개 — 길게</option></select>
       <label class="check"><input type="checkbox" id="tts" checked> 다른 사람이 고른 단어를 소리로 읽어주기</label>
     </div>
     <div class="sec">
+      <h2>📷 뒷카메라 · 움직임</h2>
+      <label class="check"><input type="checkbox" id="useCam" checked> 뒷카메라로 손 인식 (허공 키보드)</label>
+      <label class="check"><input type="checkbox" id="useSteps" checked> 제자리걸음하면 캐릭터가 걷기 · 폴짝 뛰면 점프</label>
+      <label for="stepSens">걸음 감도</label>
+      <select id="stepSens"><option value="low">낮게 — 크게 걸어야 인식</option><option value="mid" selected>보통</option><option value="high">높게 — 살짝만 걸어도 인식</option></select>
+      <button class="small" id="bCam" type="button" style="margin-top:10px">카메라·손 인식 미리 켜기</button>
+      <div id="camOut" class="hint" aria-live="polite">고글 앞쪽 카메라 구멍(덮개)을 열어 두세요.</div>
+    </div>
+    <div class="sec">
       <h2>🎤 단어 말하기</h2>
-      <p class="hint" style="margin-top:0">내 차례에 단어를 소리 내어 말하면 돼요. 마이크가 안 되면 눈앞에 뜨는 단어 카드를 1.5초 바라보면 골라집니다.</p>
+      <p class="hint" style="margin-top:0">키보드 대신 단어를 소리 내어 말해도 돼요.</p>
       <button class="small" id="bMic" type="button">마이크 확인하기</button>
       <div id="micOut" aria-live="polite"></div>
-      <p class="hint">모르는 단어를 말하면? 그 이름을 가진 정체불명의 생물이 나타나요.</p>
+      <p class="hint">🤖 사전에 없는 말도 AI 분석기가 뜻을 알아내 소환해요. "거대한 고양이", "피자비", "버스", "로봇 군단", "핵폭탄"… 크기(거대한·꼬마)와 수(떼·군단), 비(○○비)도 알아들어요.</p>
     </div>
   </div>
   <button class="big" id="bStart">시작하기</button>
@@ -127,7 +134,9 @@ a{color:var(--sun)}
   </div>
   <details><summary>단어 도감 (<span id="dexN">0</span>/<span id="dexT">0</span>)</summary><div class="dex" id="dex"></div></details>
   <details><summary>조작법</summary><ul>
-    <li><b>VR 고글</b>: 고개를 돌려 둘러보기 · 화면(고글 버튼)을 <b>누르고 있으면</b> 보는 쪽으로 걷기 · <b>두 번 톡톡</b> 하면 점프</li>
+    <li><b>VR 고글</b>: 고개를 돌려 둘러보기 · <b>제자리걸음</b>하면 보는 쪽으로 걷기 · <b>폴짝</b> 뛰면 점프 (화면 누르고 있기 = 걷기, 두 번 톡톡 = 점프도 가능)</li>
+    <li><b>허공 키보드</b>: 내 차례에 눈앞에 키보드가 떠요. 손을 고글 앞 가슴 높이에 들고, 노란 동그라미를 글자에 맞춰 <b>엄지와 검지를 붙이면</b> 눌려요. 위쪽 추천 단어를 바로 눌러도 돼요. 손이 안 보이면 키를 1초 바라보면 눌려요</li>
+    <li><b>규칙</b>: 마지막 한 명이 남을 때까지 계속 · 10번째 단어부터 🔥폭주 (모든 단어 두 배)</li>
     <li><b>블루투스 게임패드</b>: 왼쪽 스틱 이동 · 오른쪽 스틱 회전 · A 점프</li>
     <li><b>화면 모드</b>: 왼쪽을 끌면 이동 · 오른쪽을 끌면 둘러보기 · 점프 버튼 · 카드는 눌러서 선택</li>
     <li><b>PC</b>: WASD 이동 · 마우스 끌기로 둘러보기 · 스페이스 점프 · 내 차례에 글자로 입력 가능</li>
