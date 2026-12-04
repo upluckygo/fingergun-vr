@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#0b1a24">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>말하면 생긴다 VR</title>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Black+Han+Sans&family=Noto+Sans+KR:wght@400;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: 예능 자막처럼 짧고 들뜨게
+   IDEA: 바다 위 작은 섬, 내가 외친 단어가 그대로 하늘에서 떨어진다
+   PICTURE: 3D 섬이 메뉴 뒤에서 천천히 돌아감, 휴대폰 고글 안에서는 좌우 두 화면
+   COLOUR/TYPE: 깊은 바다색 패널 + 햇살 노랑 #ffc83d, 위험 빨강 #ff5a4e / Black Han Sans + Noto Sans KR
+   LAYOUT: 가운데 카드 하나에 설정, 게임 중 글자는 전부 3D 안(고글에서도 보이도록) */
+:root{--ink:#f4f7f8;--sun:#ffc83d;--red:#ff5a4e;--sea:#1a8ea3;--panel:rgba(8,22,30,.88);--line:rgba(255,255,255,.18)}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;background:#0b1a24;color:var(--ink);font:16px/1.5 "Noto Sans KR",system-ui,sans-serif;overflow:hidden;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;touch-action:none}
+#gl{position:fixed;inset:0;width:100%;height:100%;display:block}
+.hidden{display:none!important}
+#vrline{position:fixed;top:0;bottom:0;left:50%;width:2px;margin-left:-1px;background:#000;pointer-events:none}
+#rotate{position:fixed;inset:0;display:grid;place-items:center;background:#0b1a24;text-align:center;padding:24px;font:24px/1.4 "Black Han Sans",sans-serif;z-index:20}
+#rotate span{display:block;font:15px/1.5 "Noto Sans KR",sans-serif;opacity:.8;margin-top:8px}
+.panel{position:fixed;inset:0;display:grid;place-items:center;padding:16px;background:linear-gradient(rgba(5,14,20,.2),rgba(5,14,20,.65));overflow:auto;touch-action:pan-y;z-index:10}
+.card{width:min(820px,100%);background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:clamp(18px,3.5vw,30px);box-shadow:0 20px 60px rgba(0,0,0,.5)}
+h1{font:clamp(36px,6vw,58px)/1.05 "Black Han Sans",sans-serif;margin:0 0 6px;text-wrap:balance}
+h1 span{color:var(--sun)}
+h2{font:19px/1.2 "Black Han Sans",sans-serif;margin:0 0 8px}
+.lead{margin:0 0 14px;opacity:.92;text-wrap:pretty}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.sec{border:1px solid var(--line);border-radius:12px;padding:14px}
+label{display:block;font-size:14px;opacity:.85;margin:8px 0 4px}
+select,input[type=text]{width:100%;font:16px "Noto Sans KR",sans-serif;min-height:44px;padding:0 12px;border-radius:10px;border:1px solid var(--line);background:rgba(255,255,255,.08);color:var(--ink)}
+select option{color:#111}
+.modes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.modes label{margin:0;opacity:1;cursor:pointer;border:1px solid var(--line);border-radius:12px;padding:10px 12px;min-height:44px;font-size:15px}
+.modes label b{display:block;font:18px/1.2 "Black Han Sans",sans-serif}
+.modes label small{display:block;opacity:.75;font-size:13px}
+.modes label:has(input:checked){border-color:var(--sun);background:rgba(255,200,61,.12)}
+.modes input{position:absolute;opacity:0;pointer-events:none}
+.check{display:flex;align-items:center;gap:8px;opacity:1;font-size:15px;min-height:40px;cursor:pointer}
+.check input{width:20px;height:20px;accent-color:var(--sun)}
+button.big{font:700 17px "Noto Sans KR",sans-serif;min-height:50px;padding:0 18px;border-radius:12px;border:0;background:var(--sun);color:#2a1d00;cursor:pointer;width:100%;margin-top:12px}
+button.alt{background:transparent;color:var(--ink);border:1px solid var(--sun)}
+button.small{font:700 14px "Noto Sans KR",sans-serif;min-height:40px;padding:0 14px;border-radius:10px;border:1px solid var(--line);background:rgba(255,255,255,.08);color:var(--ink);cursor:pointer}
+button:disabled{opacity:.45;cursor:not-allowed}
+button:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visible{outline:3px solid #fff;outline-offset:2px}
+#micOut{margin-top:8px;min-height:1.5em;font-weight:700;color:var(--sun)}
+.hint{font-size:13px;opacity:.72;margin:8px 0 0}
+.wallet{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:14px;padding:12px 14px;border:1px solid var(--line);border-radius:12px}
+.wallet b{font:26px/1 "Black Han Sans",sans-serif;color:var(--sun);font-variant-numeric:tabular-nums}
+.shop{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:8px}
+.item{display:flex;align-items:center;justify-content:space-between;gap:8px;border:1px solid var(--line);border-radius:12px;padding:8px 10px}
+.item div{font-size:14px;line-height:1.35}
+.item div b{display:block;font-size:15px}
+details{margin-top:14px;border-top:1px solid var(--line);padding-top:10px}
+summary{cursor:pointer;font-weight:700;min-height:32px}
+details ul{margin:8px 0 0;padding-left:1.2em;font-size:15px}
+details li{margin:3px 0}
+.dex{display:grid;grid-template-columns:repeat(auto-fill,minmax(92px,1fr));gap:6px;margin-top:8px}
+.dex span{border:1px solid var(--line);border-radius:10px;padding:6px 4px;text-align:center;font-size:14px}
+.dex span.no{opacity:.4}
+.dex span i{display:block;font-style:normal;font-size:22px;line-height:1.2}
+a{color:var(--sun)}
+.foot{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-top:12px;font-size:14px}
+/* 화면 모드 조작 */
+#touch{position:fixed;inset:0;pointer-events:none}
+#joy{position:fixed;width:120px;height:120px;margin:-60px 0 0 -60px;border-radius:50%;border:2px solid rgba(255,255,255,.35);background:rgba(0,0,0,.15);pointer-events:none}
+#joy i{position:absolute;left:50%;top:50%;width:52px;height:52px;margin:-26px 0 0 -26px;border-radius:50%;background:rgba(255,255,255,.55)}
+#bJump{position:fixed;right:calc(18px + env(safe-area-inset-right));bottom:calc(22px + env(safe-area-inset-bottom));width:84px;height:84px;border-radius:50%;border:2px solid rgba(255,255,255,.5);background:rgba(0,0,0,.3);color:#fff;font:700 16px "Noto Sans KR",sans-serif;pointer-events:auto}
+#bPause{position:fixed;left:50%;top:calc(8px + env(safe-area-inset-top));transform:translateX(-50%);min-height:40px;min-width:44px;border-radius:10px;border:1px solid var(--line);background:rgba(0,0,0,.35);color:#fff;font:700 14px "Noto Sans KR",sans-serif;z-index:5;padding:0 12px}
+#typebox{position:fixed;left:50%;bottom:calc(16px + env(safe-area-inset-bottom));transform:translateX(-50%);display:flex;gap:8px;width:min(440px,calc(100% - 220px));z-index:5}
+#typebox input{flex:1;background:rgba(8,22,30,.9)}
+#typebox button{margin:0;width:auto;min-height:44px}
+@media(max-width:640px){.grid,.shop{grid-template-columns:minmax(0,1fr)}}
+</style>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"}}</script>
+</head>
+<body>
+<canvas id="gl"></canvas>
+<div id="vrline" class="hidden"></div>
+
+<div id="touch" class="hidden">
+  <div id="joy" class="hidden"><i></i></div>
+  <button id="bJump" aria-label="점프">점프</button>
+</div>
+<form id="typebox" class="hidden" autocomplete="off">
+  <input type="text" id="typeIn" maxlength="12" placeholder="단어를 입력하세요" aria-label="단어 입력" enterkeyhint="send">
+  <button class="big" type="submit">보내기</button>
+</form>
+<button id="bPause" class="hidden" aria-label="일시정지">⏸</button>
+
+<div id="rotate" class="hidden"><div>휴대폰을 가로로 돌려 주세요<span>그다음 고글에 끼우면 바로 시작돼요</span></div></div>
+
+<div class="panel" id="menu"><div class="card">
+  <h1>말하면 <span>생긴다</span> VR</h1>
+  <p class="lead">내 차례가 오면 단어를 외치세요. 운석, 홍수, 좀비… 외친 그대로 섬에 일어납니다. 남이 부른 재앙도, 내가 부른 재앙도 피해서 끝까지 살아남으면 승리!</p>
+  <div class="grid">
+    <div>
+      <label>플레이 방식</label>
+      <div class="modes" role="radiogroup" aria-label="플레이 방식">
+        <label><input type="radio" name="mode" value="vr" checked><b>🥽 VR 고글</b><small>휴대폰을 고글에 끼우고 고개로 둘러보기</small></label>
+        <label><input type="radio" name="mode" value="screen"><b>📱 화면</b><small>그냥 화면을 보면서 손으로 조작</small></label>
+      </div>
+      <label for="bots">함께할 AI 플레이어</label>
+      <select id="bots"><option value="3">3명</option><option value="5" selected>5명</option><option value="7">7명</option></select>
+      <label for="turns">한 라운드 단어 수</label>
+      <select id="turns"><option value="6">6개 — 짧게</option><option value="8" selected>8개</option><option value="12">12개 — 길게</option></select>
+      <label class="check"><input type="checkbox" id="tts" checked> 다른 사람이 고른 단어를 소리로 읽어주기</label>
+    </div>
+    <div class="sec">
+      <h2>🎤 단어 말하기</h2>
+      <p class="hint" style="margin-top:0">내 차례에 단어를 소리 내어 말하면 돼요. 마이크가 안 되면 눈앞에 뜨는 단어 카드를 1.5초 바라보면 골라집니다.</p>
+      <button class="small" id="bMic" type="button">마이크 확인하기</button>
+      <div id="micOut" aria-live="polite"></div>
+      <p class="hint">모르는 단어를 말하면? 그 이름을 가진 정체불명의 생물이 나타나요.</p>
+    </div>
+  </div>
+  <button class="big" id="bStart">시작하기</button>
+  <button class="big alt hidden" id="bResume">계속하기</button>
+  <div class="wallet"><span>내 코인</span><b id="cash">0</b></div>
+  <div class="shop">
+    <div class="item"><div><b>↩️ 되돌리기</b>마지막 재앙 하나를 없애요 · 150코인 · 보유 <span id="nUndo">0</span></div><button class="small" id="buyUndo" type="button">구매</button></div>
+    <div class="item"><div><b>✖️2 두 배</b>다음 단어를 두 배 세게 · 100코인 · 보유 <span id="nDouble">0</span></div><button class="small" id="buyDouble" type="button">구매</button></div>
+  </div>
+  <details><summary>단어 도감 (<span id="dexN">0</span>/<span id="dexT">0</span>)</summary><div class="dex" id="dex"></div></details>
+  <details><summary>조작법</summary><ul>
+    <li><b>VR 고글</b>: 고개를 돌려 둘러보기 · 화면(고글 버튼)을 <b>누르고 있으면</b> 보는 쪽으로 걷기 · <b>두 번 톡톡</b> 하면 점프</li>
+    <li><b>블루투스 게임패드</b>: 왼쪽 스틱 이동 · 오른쪽 스틱 회전 · A 점프</li>
+    <li><b>화면 모드</b>: 왼쪽을 끌면 이동 · 오른쪽을 끌면 둘러보기 · 점프 버튼 · 카드는 눌러서 선택</li>
+    <li><b>PC</b>: WASD 이동 · 마우스 끌기로 둘러보기 · 스페이스 점프 · 내 차례에 글자로 입력 가능</li>
+    <li>고글에서 정면이 틀어지면 <b>세 번 톡톡톡</b> 하면 지금 보는 쪽이 정면이 돼요</li>
+  </ul></details>
+  <div class="foot"><a href="../">← 다른 게임</a><span class="hint" style="margin:0">고글 모드는 Chrome(안드로이드)에서 가장 잘 돼요</span></div>
+</div></div>
+
+<script type="module" src="game.js"></script>
+</body>
+</html>
