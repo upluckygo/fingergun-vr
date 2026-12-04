@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>핑거건 복싱</title>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Black+Han+Sans&family=Noto+Sans+KR:wght@400;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: 타이틀 매치 중계 — 짧고 뜨겁게
+   IDEA: 조명 아래 링, 내 글러브 너머 상대 복서
+   PICTURE: 3D 경기장 전체 화면, 메뉴 뒤에서 링이 천천히 돌아감
+   COLOUR/TYPE: 어두운 관중석 + 링 조명 흰빛, 강조는 챔피언 금색 #f5c542와 코너 레드·블루 / Black Han Sans + Noto Sans KR
+   LAYOUT: 위쪽 양쪽 체력바와 가운데 라운드 시계, 아래 안내, 오른쪽 아래 카메라 */
+:root{--ink:#f6f3ea;--gold:#f5c542;--red:#e2463b;--blue:#3b7be2;--panel:rgba(14,14,18,.86);--line:rgba(255,255,255,.18)}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;background:#0b0b0f;color:var(--ink);font:16px/1.5 "Noto Sans KR",system-ui,sans-serif;overflow:hidden;user-select:none}
+#gl{position:fixed;inset:0;width:100%;height:100%;display:block}
+#vig{position:fixed;inset:0;pointer-events:none;background:radial-gradient(ellipse at center,transparent 40%,rgba(200,0,0,.85));opacity:0}
+#flash{position:fixed;inset:0;pointer-events:none;background:#fff;opacity:0}
+.hidden{display:none!important}
+#hud{position:fixed;inset:0;pointer-events:none}
+#top{position:absolute;left:14px;right:14px;top:12px;display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);gap:14px;align-items:start}
+.fighter b{display:block;font:20px/1.2 "Black Han Sans",sans-serif;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fighter.r{text-align:right}
+.bar{height:16px;border-radius:4px;background:rgba(255,255,255,.12);overflow:hidden;margin-top:4px;border:1px solid rgba(255,255,255,.25)}
+.bar i{display:block;height:100%;width:100%;transition:width .2s}
+#hpMe i{background:linear-gradient(90deg,#c0392b,#ff6b5b)}
+#hpOp i{background:linear-gradient(270deg,#2c64c9,#5b9bff);margin-left:auto}
+.st{height:6px;margin-top:4px;border-radius:3px;background:rgba(255,255,255,.12);overflow:hidden;width:70%}
+.st i{display:block;height:100%;background:var(--gold)}
+.fighter.r .st{margin-left:auto}
+.downs{font-size:13px;opacity:.8;min-height:1.3em}
+#clock{text-align:center;background:rgba(10,10,14,.7);border:1px solid var(--line);border-radius:10px;padding:4px 16px}
+#clock b{display:block;font:30px/1 "Black Han Sans",sans-serif;color:var(--gold);font-variant-numeric:tabular-nums}
+#clock span{font-size:13px;opacity:.85}
+#room{position:absolute;left:50%;top:84px;transform:translateX(-50%);font-size:14px;background:rgba(10,10,14,.6);border-radius:8px;padding:3px 12px;white-space:nowrap}
+#banner{position:fixed;left:0;right:0;top:30%;text-align:center;font:clamp(40px,8vw,96px)/1.05 "Black Han Sans",sans-serif;color:#fff;text-shadow:0 4px 24px rgba(0,0,0,.7);pointer-events:none;opacity:0;transition:opacity .25s;padding:0 16px}
+#pop{position:fixed;left:0;top:0;font:28px/1 "Black Han Sans",sans-serif;color:var(--gold);text-shadow:0 2px 10px #000;pointer-events:none;opacity:0;transform:translate(-50%,-50%)}
+#count{position:fixed;left:50%;top:46%;transform:translate(-50%,-50%);font:clamp(90px,16vw,180px)/1 "Black Han Sans",sans-serif;color:#fff;text-shadow:0 4px 30px #000;pointer-events:none}
+#guide{position:fixed;left:50%;bottom:14px;transform:translateX(-50%);background:var(--panel);border:1px solid var(--line);padding:7px 16px;border-radius:12px;font-weight:700;font-size:14px;pointer-events:none;text-align:center;max-width:min(760px,62vw)}
+#calmsg{position:fixed;left:50%;top:60%;transform:translateX(-50%);background:var(--panel);border:1px solid var(--line);padding:10px 18px;border-radius:10px;font-weight:700;pointer-events:none;text-align:center}
+button.mini{pointer-events:auto;font:700 13px "Noto Sans KR",sans-serif;min-height:32px;padding:0 12px;border-radius:8px;border:1px solid var(--line);background:rgba(10,10,14,.8);color:var(--ink);cursor:pointer}
+#bQuit{position:absolute;left:14px;bottom:14px}
+#cam{position:fixed;right:14px;bottom:14px;width:clamp(170px,21vw,260px);aspect-ratio:4/3;border:1px solid var(--line);border-radius:10px;overflow:hidden;background:#000;display:none}
+#cam video,#cam canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;transform:scaleX(-1)}
+#cam video{opacity:.6}
+#camtxt{position:absolute;left:0;right:0;bottom:0;font-size:13px;padding:3px 8px;background:rgba(0,0,0,.6)}
+#bCal{position:absolute;right:6px;top:6px;min-height:28px;font-size:12px}
+.panel{position:fixed;inset:0;display:grid;place-items:center;padding:16px;background:linear-gradient(rgba(5,5,8,.25),rgba(5,5,8,.6));overflow:auto}
+.card{width:min(780px,100%);background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:clamp(18px,3.5vw,30px);box-shadow:0 20px 60px rgba(0,0,0,.5)}
+h1{font:clamp(38px,6vw,56px)/1.05 "Black Han Sans",sans-serif;margin:0 0 6px;text-wrap:balance}
+h1 span{color:var(--gold)}
+h2{font:20px/1.2 "Black Han Sans",sans-serif;margin:0 0 8px}
+.lead{margin:0 0 14px;opacity:.92}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.sec{border:1px solid var(--line);border-radius:12px;padding:14px}
+label{display:block;font-size:14px;opacity:.85;margin:8px 0 4px}
+input[type=text],select{width:100%;font:16px "Noto Sans KR",sans-serif;min-height:44px;padding:0 12px;border-radius:10px;border:1px solid var(--line);background:rgba(255,255,255,.08);color:var(--ink)}
+select option{color:#111}
+.radios{display:flex;flex-wrap:wrap;gap:8px}
+.radios label{display:flex;align-items:center;gap:8px;margin:0;font-size:15px;opacity:1;cursor:pointer;border:1px solid var(--line);border-radius:10px;padding:8px 12px;min-height:44px}
+.radios label:has(input:checked){border-color:var(--gold);background:rgba(245,197,66,.12)}
+.radios input{width:18px;height:18px;accent-color:var(--gold)}
+button.big{font:700 17px "Noto Sans KR",sans-serif;min-height:48px;padding:0 18px;border-radius:12px;border:0;background:var(--gold);color:#241a00;cursor:pointer;width:100%;margin-top:12px}
+button.alt{background:transparent;color:var(--ink);border:1px solid var(--gold)}
+button:disabled{opacity:.45;cursor:wait}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #fff;outline-offset:2px}
+.join{display:flex;gap:8px;margin-top:10px}
+.join input{text-transform:uppercase;letter-spacing:.2em;font-weight:700}
+.join button{width:auto;margin:0;flex:none}
+details{margin-top:14px;border-top:1px solid var(--line);padding-top:10px}
+summary{cursor:pointer;font-weight:700}
+details ul{margin:8px 0 0;padding-left:1.2em;font-size:15px}
+details li{margin:3px 0}
+.hint{font-size:13px;opacity:.72;margin:8px 0 0}
+a{color:var(--gold)}
+#status{margin-top:12px;color:var(--gold);font-weight:700;min-height:1.5em}
+.big-score{font:54px/1 "Black Han Sans",sans-serif;color:var(--gold);margin:8px 0}
+@media(max-width:640px){.grid{grid-template-columns:minmax(0,1fr)}.fighter b{font-size:16px}#clock b{font-size:24px}}
+@media(prefers-reduced-motion:reduce){#banner{transition:none}}
+</style>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"}}</script>
+</head>
+<body>
+<canvas id="gl"></canvas>
+<div id="vig"></div><div id="flash"></div>
+
+<div id="hud" class="hidden">
+  <div id="top">
+    <div class="fighter"><b id="nMe">나</b><div class="bar" id="hpMe"><i></i></div><div class="st" id="stMe"><i></i></div><div class="downs" id="dMe"></div></div>
+    <div id="clock"><b id="time">1:00</b><span id="rnd">1라운드</span></div>
+    <div class="fighter r"><b id="nOp">상대</b><div class="bar" id="hpOp"><i></i></div><div class="st" id="stOp"><i></i></div><div class="downs" id="dOp"></div></div>
+  </div>
+  <div id="room"></div>
+  <button id="bQuit" class="mini">나가기</button>
+</div>
+<div id="banner"></div>
+<div id="pop"></div>
+<div id="count" class="hidden"></div>
+<div id="guide" class="hidden"></div>
+<div id="calmsg" class="hidden">가드 자세(두 주먹을 얼굴 앞)로 2초만 서 있어 주세요 — 기준 측정 중</div>
+<div id="cam"><video id="vid" playsinline muted></video><canvas id="ov" width="640" height="480"></canvas><div id="camtxt">카메라 준비 중</div><button id="bCal" class="mini">다시 측정</button></div>
+
+<div class="panel hidden" id="endp"><div class="card" style="text-align:center">
+  <h1 id="endt">승리!</h1>
+  <div class="big-score" id="ends"></div>
+  <p id="endl"></p>
+  <button class="big" id="bAgain">다시 한 판</button>
+  <button class="big alt" id="bMenu">처음 화면</button>
+</div></div>
+
+<div class="panel" id="start"><div class="card">
+  <h1>핑거건 <span>복싱</span></h1>
+  <p class="lead">카메라 앞에서 진짜 주먹을 뻗으세요. 두 주먹을 얼굴 앞에 모으면 가드, 고개를 옆으로 빼면 피하기, 몸을 앞뒤로 움직이면 스텝. AI 복서나 친구와 온라인 1대1로 붙어요.</p>
+  <div class="grid">
+    <div>
+      <label for="name">링 네임</label>
+      <input type="text" id="name" maxlength="10" autocomplete="off">
+      <label>조작</label>
+      <div class="radios">
+        <label><input type="radio" name="ctrl" value="cam" checked> 카메라 (몸·주먹)</label>
+        <label><input type="radio" name="ctrl" value="mouse"> 키보드·마우스</label>
+      </div>
+      <label for="rounds">라운드</label>
+      <select id="rounds"><option value="1">1라운드 (60초)</option><option value="3" selected>3라운드</option><option value="5">5라운드</option></select>
+    </div>
+    <div class="sec">
+      <h2>AI와 대결</h2>
+      <label for="diff">상대</label>
+      <select id="diff"><option value="easy">신인 — 쉬움</option><option value="normal" selected>프로 — 보통</option><option value="hard">챔피언 — 어려움</option></select>
+      <button class="big" id="bAI">AI와 시작</button>
+      <h2 style="margin-top:16px">온라인 1대1</h2>
+      <button class="big alt" id="bHost">방 만들기</button>
+      <div class="join"><input type="text" id="code" maxlength="4" placeholder="코드" aria-label="방 코드"><button class="big alt" id="bJoin">참가</button></div>
+      <p class="hint">방을 만들면 4글자 코드가 나와요. 친구가 같은 주소에서 코드를 넣으면 바로 경기 시작.</p>
+    </div>
+  </div>
+  <details>
+    <summary>몸으로 하는 법</summary>
+    <ul>
+      <li><b>펀치</b> — 주먹을 카메라 쪽으로 빠르게 뻗기. 똑바로 뻗으면 스트레이트, 옆으로 휘두르면 훅, 아래에서 위로 올리면 어퍼컷. 주먹이 있는 위치가 맞는 곳(얼굴·몸통)이에요.</li>
+      <li><b>가드</b> — 두 주먹을 얼굴 앞에 모으기. 얼굴 공격을 거의 다 막아요 (몸통은 못 막아요).</li>
+      <li><b>피하기</b> — 고개·상체를 옆으로 빼거나 무릎을 굽혀 숙이기 (위빙·더킹).</li>
+      <li><b>스텝</b> — 카메라 쪽으로 한 걸음 = 전진, 물러나면 후진, 옆으로 한 걸음 = 옆으로 돌기.</li>
+      <li><b>체력</b> — 펀치를 쏠수록 노란 스태미나가 줄어요. 바닥나면 펀치가 약해지니 숨 고르세요.</li>
+      <li><b>다운</b> — 체력이 0이 되면 다운. 5초 뒤 일어나고, 세 번 다운되면 KO 패.</li>
+      <li><b>키보드</b> — 마우스로 조준, 왼쪽 클릭 잽, 오른쪽 클릭 스트레이트, Q/E 훅, F 어퍼컷, Space 가드, Z/X 피하기, C 숙이기, WASD 스텝.</li>
+    </ul>
+    <p class="hint">카메라에서 1.5~2m 떨어져 머리부터 허리까지 보이게 서 주세요. 주변에 부딪힐 물건이 없는지 꼭 확인하세요.</p>
+  </details>
+  <p class="hint"><a href="../">← 핑거건 아레나</a> · <a href="../monkey/">몽키 정글</a></p>
+  <div id="status" role="status"></div>
+</div></div>
+
+<script type="module" src="game.js"></script>
+</body>
+</html>

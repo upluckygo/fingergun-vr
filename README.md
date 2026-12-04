@@ -29,3 +29,9 @@
 - 마우스로도 플레이 가능
 
 플레이: https://upluckygo.github.io/fingergun-vr/weapon/
+
+## 핑거건 복싱
+
+카메라로 주먹·가드·피하기·스텝을 인식하는 VR 복싱. AI와 대결하거나 온라인 1대1.
+
+플레이: https://upluckygo.github.io/fingergun-vr/boxing/
