@@ -164,7 +164,7 @@ const sfx = {
   coin() { tone(988, 0.08, 'square', 0.06); setTimeout(() => tone(1319, 0.2, 'square', 0.06), 80); },
   jump() { tone(420, 0.12, 'sine', 0.05, 300); },
 };
-const opts = { tts: true, mode: 'vr', bots: 5, cam: true, steps: true, stepSens: 'mid' };
+const opts = { tts: true, mode: 'vr', bots: 5, cam: true, steps: true, stepSens: 'high' };
 function say(text) {
   if (!opts.tts || !window.speechSynthesis) return;
   try { speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(text); u.lang = 'ko-KR'; u.rate = 1.15; u.pitch = 1.1; speechSynthesis.speak(u); } catch (e) { }
@@ -1254,26 +1254,47 @@ function trackHand() {
 }
 
 // ---------- 움직임 감지 (제자리걸음 = 걷기, 폴짝 = 점프) ----------
-const STEP_THR = { low: 3.0, mid: 2.0, high: 1.3 };
-const stepS = { g: 9.8, above: false, lastStep: 0, walkT: 0, cadence: 1.6, lowT: 0, lastJump: 0, lastEv: 0, told: false };
-function stepsActive() { return opts.steps && opts.mode === 'vr' && inGame(); }
+// 위아래 흔들림(중력 방향 성분)만 골라내고, 사람마다 다른 걸음 세기에 맞춰 기준을 자동 조절
+const STEP_MIN = { low: 1.1, mid: 0.55, high: 0.3 };   // 최소 기준(m/s²)
+const stepS = { gv: V(0, 9.8, 0), v: 0, amp: 0.6, above: false, lastStep: 0, walkT: 0, cadence: 1.6, lowT: 0, lastJump: 0, lastEv: 0, told: false, count: 0, events: 0, meter: 0 };
+function stepsActive() { return opts.steps && inGame(); }
+const _acc = V(), _lin = V();
 addEventListener('devicemotion', e => {
   const a = e.accelerationIncludingGravity; if (!a || a.x == null) return;
-  const now = performance.now(); const dtm = Math.min(100, now - (stepS.lastEv || now)); stepS.lastEv = now;
-  const m = Math.hypot(a.x, a.y, a.z);
-  stepS.g += (m - stepS.g) * 0.04;
-  if (!stepsActive()) return;
-  const d = m - stepS.g, thr = STEP_THR[opts.stepSens] || 2;
-  if (!stepS.above && d > thr && now - stepS.lastStep > 260) {
-    stepS.above = true; const gapMs = now - stepS.lastStep; stepS.lastStep = now;
-    stepS.cadence = gapMs < 1400 ? 1000 / gapMs : 1.6; stepS.walkT = 0.75;
-    if (!stepS.told) { stepS.told = true; msg('👣 걸음 인식! 제자리걸음으로 앞으로 가요'); }
+  const now = performance.now(); const dtm = Math.min(100, now - (stepS.lastEv || now)); stepS.lastEv = now; stepS.events++;
+  _acc.set(a.x, a.y, a.z);
+  const m = _acc.length();
+  // 중력 방향 추정: 처음엔 바로 잡고, 휴대폰 방향이 크게 바뀌면(고글 착용·고개 숙임) 빨리 따라감
+  if (!stepS.gInit) { stepS.gv.copy(_acc); stepS.gInit = true; }
+  else stepS.gv.lerp(_acc, _acc.angleTo(stepS.gv) > 0.35 ? 0.25 : 0.015);
+  const gdir = stepS.gv.clone().normalize();
+  const lin = e.acceleration && e.acceleration.x != null ? _lin.set(e.acceleration.x, e.acceleration.y, e.acceleration.z) : _lin.copy(_acc).sub(stepS.gv);
+  const vert = lin.dot(gdir);                         // 위아래 흔들림
+  stepS.v += (vert - stepS.v) * 0.45;                 // 잔떨림 제거
+  stepS.amp = clamp(Math.max(stepS.amp * Math.pow(0.8, dtm / 1000), Math.abs(stepS.v)), 0.3, 3);
+  stepS.meter = Math.max(stepS.meter * 0.9, Math.abs(stepS.v));
+  const menuTest = G.state === 'menu' || G.paused;
+  if (!stepsActive() && !menuTest) return;
+  const thr = Math.max(STEP_MIN[opts.stepSens] || 0.55, stepS.amp * 0.3);
+  if (!stepS.above && stepS.v > thr && now - stepS.lastStep > 240) {
+    stepS.above = true; const gapMs = now - stepS.lastStep; stepS.lastStep = now; stepS.count++;
+    stepS.cadence = gapMs < 1600 ? 1000 / gapMs : 1.6;
+    if (!menuTest) { stepS.walkT = 1.0; if (!stepS.told) { stepS.told = true; msg('👣 걸음 인식! 제자리걸음으로 앞으로 가요'); } }
   }
-  if (stepS.above && d < thr * 0.3) stepS.above = false;
+  if (stepS.above && stepS.v < thr * 0.15) stepS.above = false;
   // 몸이 붕 뜨면(자유낙하) 점프
-  if (m < 3.5) { stepS.lowT += dtm; if (stepS.lowT > 60 && now - stepS.lastJump > 700) { stepS.lastJump = now; input.wantJump = true; } }
-  else stepS.lowT = 0;
+  if (!menuTest) {
+    if (m < 4) { stepS.lowT += dtm; if (stepS.lowT > 50 && now - stepS.lastJump > 700) { stepS.lastJump = now; input.wantJump = true; } }
+    else stepS.lowT = 0;
+  }
 });
+// 메뉴의 '움직임 테스트' 표시
+setInterval(() => {
+  const out = $('stepOut'); if (!out || (G.state !== 'menu' && !G.paused)) return;
+  if (!stepS.events) { out.textContent = '움직임 센서 신호가 아직 없어요 — 아래 버튼을 눌러 주세요 (아이폰은 권한 허용 필요)'; return; }
+  const bar = '▮'.repeat(Math.min(12, Math.round(stepS.meter * 4))).padEnd(12, '▯');
+  out.textContent = `흔들림 ${bar}  ·  인식된 걸음 ${stepS.count}걸음`;
+}, 150);
 
 // ---------- 음성 인식 ----------
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -1559,7 +1580,8 @@ function playerControl(dt) {
   if (k.has('KeyD') || k.has('ArrowRight')) mx += 1; if (k.has('KeyA') || k.has('ArrowLeft')) mx -= 1;
   mx += input.joy.x + input.gp.x; mz += -input.joy.z - input.gp.z;
   if (input.holdWalk && opts.mode === 'vr') mz += 1;
-  if (stepS.walkT > 0) { stepS.walkT -= dt; mz += clamp(stepS.cadence / 2, 0.6, 1); }
+  if (stepS.walkT > 0) { stepS.walkT -= dt; mz += clamp(stepS.cadence / 1.8, 0.7, 1); }
+  if (stepsActive() && G.roundT > 3 && !stepS.events && !stepS.warned) { stepS.warned = true; msg('⚠️ 이 기기에서 움직임 센서를 못 읽어요 · 화면을 누르고 있으면 걸어요'); }
   const mv = V().addScaledVector(fwd, mz).addScaledVector(right, mx); if (mv.length() > 1) mv.normalize();
   if (player.alive) {
     player.move.copy(mv);
@@ -1777,3 +1799,8 @@ requestAnimationFrame(frame);
 window.__game = { analyzeWord, summonUnknown, hangulCompose, jamoSplit, KB, KEYS, pressKey, stepS, G, get chars() { return chars; }, player, get events() { return events; }, WORDS, applyWord: (k, text) => applyWord(player, WORD_BY[k] || null, text || k), env, get ents() { return ents; }, opts };
 
 $('bCam').onclick = () => { readOpts(); startCamera($('camOut')); };
+
+$('bStepTest').onclick = async () => {
+  try { if (window.DeviceMotionEvent && typeof DeviceMotionEvent.requestPermission === 'function') await DeviceMotionEvent.requestPermission(); } catch (e) { }
+  readOpts(); stepS.count = 0; $('stepOut').textContent = '휴대폰을 얼굴 앞에 들고 제자리걸음 해 보세요…';
+};

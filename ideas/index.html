@@ -111,9 +111,11 @@ a{color:var(--sun)}
     <div class="sec">
       <h2>📷 뒷카메라 · 움직임</h2>
       <label class="check"><input type="checkbox" id="useCam" checked> 뒷카메라로 손 인식 (허공 키보드)</label>
-      <label class="check"><input type="checkbox" id="useSteps" checked> 제자리걸음하면 캐릭터가 걷기 · 폴짝 뛰면 점프</label>
+      <label class="check"><input type="checkbox" id="useSteps" checked> 제자리걸음하면 캐릭터가 걷기 · 폴짝 뛰면 점프 (고글·화면 모드 모두)</label>
       <label for="stepSens">걸음 감도</label>
-      <select id="stepSens"><option value="low">낮게 — 크게 걸어야 인식</option><option value="mid" selected>보통</option><option value="high">높게 — 살짝만 걸어도 인식</option></select>
+      <select id="stepSens"><option value="low">낮게 — 쿵쿵 크게 걸어야 인식</option><option value="mid">보통</option><option value="high" selected>높게 — 살짝만 걸어도 인식</option></select>
+      <button class="small" id="bStepTest" type="button" style="margin-top:10px">움직임 테스트</button>
+      <div id="stepOut" class="hint" aria-live="polite">버튼을 누르고 제자리걸음 해 보세요. 걸음 수가 올라가면 성공!</div>
       <button class="small" id="bCam" type="button" style="margin-top:10px">카메라·손 인식 미리 켜기</button>
       <div id="camOut" class="hint" aria-live="polite">고글 앞쪽 카메라 구멍(덮개)을 열어 두세요.</div>
     </div>
